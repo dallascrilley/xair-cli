@@ -1,0 +1,35 @@
+[project]
+name = "xair"
+version = "2.4.1"
+description = "Remote control Behringer X-Air | Midas MR mixers through OSC"
+authors = [
+    {name = "Onyx and Iris", email = "code@onyxandiris.online"}
+]
+license = {text = "MIT"}
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "python-osc>=1.9.3,<2.0.0",
+    "tomli>=2.0.1,<3.0; python_version < '3.11'",
+    "click>=8.0.0,<9.0.0",
+]
+
+[project.scripts]
+xair = "xair_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["xair_api", "xair_cli"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.format]
+quote-style = "single"
