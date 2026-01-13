@@ -14,7 +14,10 @@ EXAMPLES:
 """
 
 import json
+import shlex
+import socket
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -34,6 +37,7 @@ EXIT_ERROR = 1
 EXIT_USAGE = 2
 EXIT_CONNECTION = 3
 EXIT_NOT_FOUND = 4
+EXIT_TIMEOUT = 5
 
 # Default config paths (XDG)
 CONFIG_PATHS = [
@@ -53,6 +57,72 @@ def load_config(config_path: Optional[Path] = None) -> dict:
     return {}
 
 
+def discover_mixers(timeout: float = 3.0) -> list[dict]:
+    """Discover XAir/MR mixers on the network via UDP broadcast.
+
+    Args:
+        timeout: How long to wait for responses in seconds.
+
+    Returns:
+        List of discovered mixers with ip, model, and name.
+    """
+    mixers = []
+
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.settimeout(min(timeout, 0.5))  # Short timeout for each recv
+
+        # XAir uses OSC over UDP on port 10024
+        # Send /xinfo query - OSC format: address + type tag
+        osc_message = b"/xinfo\x00\x00,\x00\x00\x00"
+        sock.sendto(osc_message, ("<broadcast>", 10024))
+
+        start = time.time()
+        while time.time() - start < timeout:
+            try:
+                data, addr = sock.recvfrom(1024)
+                # Parse OSC response - /xinfo returns: IP, name, model, version
+                mixer_info = _parse_xinfo_response(data, addr[0])
+                if mixer_info and mixer_info not in mixers:
+                    mixers.append(mixer_info)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+
+        sock.close()
+    except OSError:
+        pass  # Network unavailable or permission denied
+
+    return mixers
+
+
+def _parse_xinfo_response(data: bytes, ip: str) -> dict | None:
+    """Parse OSC /xinfo response.
+
+    Returns dict with ip, model, name or None if parsing fails.
+    """
+    try:
+        # OSC format: address string, type tag, then values
+        # Find the null-terminated strings
+        parts = data.split(b"\x00")
+        # Filter empty parts and decode
+        strings = [p.decode("utf-8", errors="ignore") for p in parts if p]
+
+        if len(strings) >= 4:
+            # Format: /xinfo, type_tag, server_ip, name, model, version
+            return {
+                "ip": ip,
+                "name": strings[2] if len(strings) > 2 else "Unknown",
+                "model": strings[3] if len(strings) > 3 else "Unknown",
+            }
+    except (IndexError, UnicodeDecodeError):
+        pass
+
+    return None
+
+
 class Context:
     """Shared context for CLI commands."""
 
@@ -60,22 +130,39 @@ class Context:
         self.ip: Optional[str] = None
         self.model: str = "XR18"
         self.json_output: bool = False
+        self.plain_output: bool = False
         self.quiet: bool = False
+        self.no_color: bool = False
+        self.verbose: bool = False
+        self.timeout: float = 5.0
+        self.dry_run: bool = False
         self.mixer = None
 
     def connect(self):
         """Connect to the mixer."""
+        if self.dry_run:
+            # Skip connection in dry-run mode
+            if self.verbose:
+                click.echo("Dry-run mode: skipping connection", err=True)
+            return
+
         if not self.ip:
-            raise click.ClickException(
-                "No mixer IP specified. Use --ip, XAIR_IP env var, or config file."
+            click.echo(
+                "Error: No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
+                err=True,
             )
+            sys.exit(EXIT_USAGE)
         try:
+            if self.verbose:
+                click.echo(f"Connecting to {self.model} at {self.ip}...", err=True)
             self.mixer = xair_api.connect(self.model, ip=self.ip)
             self.mixer.__enter__()
         except XAirRemoteConnectionTimeoutError as e:
-            raise click.ClickException(f"Connection timeout: {e.ip}:{e.port}")
+            click.echo(f"Error: Connection timeout: {e.ip}:{e.port}", err=True)
+            sys.exit(EXIT_TIMEOUT)
         except XAirRemoteError as e:
-            raise click.ClickException(f"Connection error: {e}")
+            click.echo(f"Error: Connection failed: {e}", err=True)
+            sys.exit(EXIT_CONNECTION)
 
     def disconnect(self):
         """Disconnect from the mixer."""
@@ -83,9 +170,13 @@ class Context:
             self.mixer.__exit__(None, None, None)
 
     def output(self, data: dict, human_format: str = None):
-        """Output data in JSON or human-readable format."""
+        """Output data in JSON, plain, or human-readable format."""
         if self.json_output:
             click.echo(json.dumps(data))
+        elif self.plain_output:
+            for key, value in data.items():
+                if key != "unit":  # Skip metadata in plain mode
+                    click.echo(f"{key}={value}")
         elif human_format:
             click.echo(human_format)
         else:
@@ -106,11 +197,38 @@ pass_context = click.make_pass_decorator(Context, ensure=True)
     help="Mixer model",
 )
 @click.option("--json", "json_output", is_flag=True, help="Output as JSON")
+@click.option(
+    "--plain", "plain_output", is_flag=True, help="Output as plain key=value pairs"
+)
 @click.option("-q", "--quiet", is_flag=True, help="Suppress non-essential output")
+@click.option(
+    "--no-color", is_flag=True, envvar="NO_COLOR", help="Disable colored output"
+)
+@click.option("-v", "--verbose", is_flag=True, help="Show debug information")
+@click.option(
+    "--timeout",
+    type=float,
+    default=5.0,
+    envvar="XAIR_TIMEOUT",
+    help="Connection timeout in seconds",
+)
+@click.option("--dry-run", is_flag=True, help="Preview commands without sending")
 @click.option("--config", type=click.Path(exists=True), help="Config file path")
 @click.version_option(version="1.0.0", prog_name="xair")
 @pass_context
-def cli(ctx, ip, model, json_output, quiet, config):
+def cli(
+    ctx,
+    ip,
+    model,
+    json_output,
+    plain_output,
+    quiet,
+    no_color,
+    verbose,
+    timeout,
+    dry_run,
+    config,
+):
     """Control Behringer XAir/Midas MR mixers from the command line."""
     # Load config file
     cfg = load_config(Path(config) if config else None)
@@ -120,7 +238,12 @@ def cli(ctx, ip, model, json_output, quiet, config):
     ctx.ip = ip or conn.get("ip")
     ctx.model = model or conn.get("model", "XR18")
     ctx.json_output = json_output
+    ctx.plain_output = plain_output
     ctx.quiet = quiet
+    ctx.no_color = no_color
+    ctx.verbose = verbose
+    ctx.timeout = timeout
+    ctx.dry_run = dry_run
 
 
 # --------------------------------------------------------------------------
@@ -142,6 +265,40 @@ def info(ctx):
         ctx.output(data, f"{data['model']} @ {data['ip']} (v{data['version']})")
     finally:
         ctx.disconnect()
+
+
+# --------------------------------------------------------------------------
+# Discover command
+# --------------------------------------------------------------------------
+@cli.command()
+@click.option("--timeout", type=float, default=3.0, help="Discovery timeout in seconds")
+@pass_context
+def discover(ctx, timeout):
+    """Find XAir/MR mixers on the network.
+
+    Sends UDP broadcast to discover mixers. Results show IP, model, and name.
+
+    \b
+    EXAMPLES:
+        xair discover              # Find mixers (3 second timeout)
+        xair discover --timeout 5  # Wait longer for responses
+    """
+    mixers = discover_mixers(timeout=timeout)
+
+    if not mixers:
+        click.echo("No mixers found", err=True)
+        sys.exit(EXIT_NOT_FOUND)
+
+    if ctx.json_output:
+        click.echo(json.dumps({"mixers": mixers}))
+    elif ctx.plain_output:
+        for m in mixers:
+            click.echo(f"ip={m['ip']}")
+            click.echo(f"model={m['model']}")
+            click.echo(f"name={m['name']}")
+    else:
+        for m in mixers:
+            click.echo(f"{m['ip']:15s}  {m['model']:5s}  \"{m['name']}\"")
 
 
 # --------------------------------------------------------------------------
@@ -197,44 +354,89 @@ def _level_bar(db: float, width: int = 10) -> str:
 # Channel command (ch)
 # --------------------------------------------------------------------------
 @cli.command("ch")
-@click.argument("channel", type=int)
+@click.argument("channel_spec")
 @click.argument("args", nargs=-1)
 @pass_context
-def channel_cmd(ctx, channel, args):
-    """Control input channels (1-16).
+def channel_cmd(ctx, channel_spec, args):
+    """Control input channels.
+
+    \b
+    CHANNEL can be:
+        1       Single channel
+        1-4     Range of channels
+        1,3,5   List of channels
+        all     All channels
+
+    \b
+    PROPERTIES:
+        fader    Level in dB (-90 to +10), supports +N/--N for relative
+        mute     on|off|toggle
+        name     Channel name (string)
+        gain     Preamp gain in dB (0-60)
+        phantom  on|off (48V phantom power)
+        pan      -100 (L) to +100 (R)
+        eq       on|off (EQ enable)
+        gate     on|off (gate enable)
+        comp     on|off (compressor enable)
+        send.N   Send level to bus N in dB
 
     \b
     EXAMPLES:
         xair ch 1 fader -6        # Set fader to -6 dB
         xair ch 1 fader           # Get current fader value
-        xair ch 1 mute on         # Mute channel
-        xair ch 1 name "Kick"     # Set channel name
-        xair ch 1 gain 40         # Set preamp gain
-        xair ch 1 phantom on      # Enable phantom power
+        xair ch 1-4 mute on       # Mute channels 1-4
+        xair ch all mute toggle   # Toggle mute on all channels
+        xair ch 1,3,5 fader +3    # Increase fader by 3 dB
+        xair ch 1 send.1 -10      # Set send to bus 1
     """
     ctx.connect()
     try:
-        _channel_control(ctx, "strip", channel, args)
+        channels = parse_channel_spec(channel_spec, len(ctx.mixer.strip))
+        for ch in channels:
+            _channel_control(ctx, "strip", ch, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
     finally:
         ctx.disconnect()
 
 
 @cli.command("bus")
-@click.argument("bus_num", type=int)
+@click.argument("bus_spec")
 @click.argument("args", nargs=-1)
 @pass_context
-def bus_cmd(ctx, bus_num, args):
-    """Control output buses (1-6).
+def bus_cmd(ctx, bus_spec, args):
+    """Control output buses.
+
+    \b
+    BUS can be:
+        1       Single bus
+        1-4     Range of buses
+        1,3,5   List of buses
+        all     All buses
+
+    \b
+    PROPERTIES:
+        fader    Level in dB (-90 to +10), supports +N/--N for relative
+        mute     on|off|toggle
+        name     Bus name (string)
+        pan      -100 (L) to +100 (R)
+        eq       on|off (EQ enable)
+        comp     on|off (compressor enable)
 
     \b
     EXAMPLES:
         xair bus 1 fader 0        # Set bus 1 to unity
         xair bus 1 mute off       # Unmute bus
-        xair bus 1 name "Monitor" # Set bus name
+        xair bus all mute on      # Mute all buses
+        xair bus 1-4 fader --3    # Decrease all by 3 dB
     """
     ctx.connect()
     try:
-        _channel_control(ctx, "bus", bus_num, args)
+        buses = parse_channel_spec(bus_spec, len(ctx.mixer.bus))
+        for bus_num in buses:
+            _channel_control(ctx, "bus", bus_num, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
     finally:
         ctx.disconnect()
 
@@ -258,58 +460,77 @@ def lr_cmd(ctx, args):
 
 
 @cli.command("dca")
-@click.argument("dca_num", type=int)
+@click.argument("dca_spec")
 @click.argument("args", nargs=-1)
 @pass_context
-def dca_cmd(ctx, dca_num, args):
-    """Control DCA groups (1-4).
+def dca_cmd(ctx, dca_spec, args):
+    """Control DCA groups.
+
+    \b
+    DCA can be:
+        1       Single DCA
+        1-4     Range of DCAs
+        all     All DCAs
 
     \b
     EXAMPLES:
         xair dca 1 mute off       # Unmute DCA 1
-        xair dca 1 name "Drums"   # Name DCA group
+        xair dca all mute on      # Mute all DCAs
         xair dca 1 fader 0        # Set DCA fader
     """
     ctx.connect()
     try:
-        _channel_control(ctx, "dca", dca_num, args)
+        dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca))
+        for dca_num in dcas:
+            _channel_control(ctx, "dca", dca_num, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
     finally:
         ctx.disconnect()
 
 
 @cli.command("fx")
-@click.argument("fx_num", type=int)
+@click.argument("fx_spec")
 @click.argument("args", nargs=-1)
 @pass_context
-def fx_cmd(ctx, fx_num, args):
-    """Control FX slots (1-4).
+def fx_cmd(ctx, fx_spec, args):
+    """Control FX slots.
 
     \b
     EXAMPLES:
         xair fx 1 type 5          # Set FX type
+        xair fx all               # Show all FX slots
     """
     ctx.connect()
     try:
-        _channel_control(ctx, "fx", fx_num, args)
+        fxs = parse_channel_spec(fx_spec, len(ctx.mixer.fx))
+        for fx_num in fxs:
+            _channel_control(ctx, "fx", fx_num, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
     finally:
         ctx.disconnect()
 
 
 @cli.command("rtn")
-@click.argument("rtn_num", type=int)
+@click.argument("rtn_spec")
 @click.argument("args", nargs=-1)
 @pass_context
-def rtn_cmd(ctx, rtn_num, args):
-    """Control FX returns (1-4).
+def rtn_cmd(ctx, rtn_spec, args):
+    """Control FX returns.
 
     \b
     EXAMPLES:
         xair rtn 1 fader -6       # Set FX return level
-        xair rtn 1 mute off       # Unmute FX return
+        xair rtn all mute off     # Unmute all FX returns
     """
     ctx.connect()
     try:
-        _channel_control(ctx, "fxreturn", rtn_num, args)
+        rtns = parse_channel_spec(rtn_spec, len(ctx.mixer.fxreturn))
+        for rtn_num in rtns:
+            _channel_control(ctx, "fxreturn", rtn_num, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
     finally:
         ctx.disconnect()
 
@@ -393,6 +614,98 @@ def _get_channel_props(obj, channel_type: str) -> dict:
     return props
 
 
+def _parse_bool_value(value: str, current: bool = None) -> bool:
+    """Parse boolean value with toggle support.
+
+    Args:
+        value: String value ('on', 'off', 'true', 'false', '1', '0', 'toggle')
+        current: Current value (required for toggle)
+
+    Returns:
+        Boolean result
+    """
+    v = value.lower()
+    if v == "toggle":
+        if current is None:
+            raise ValueError("Cannot toggle without current value")
+        return not current
+    return v in ("on", "true", "1")
+
+
+def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
+    """Parse channel specification.
+
+    Supports:
+        "1"     -> [1]
+        "1-4"   -> [1, 2, 3, 4]
+        "1,3,5" -> [1, 3, 5]
+        "all"   -> [1, 2, ..., max_channel]
+
+    Args:
+        spec: Channel specification string
+        max_channel: Maximum valid channel number
+
+    Returns:
+        Sorted list of unique channel numbers
+
+    Raises:
+        ValueError: If channel number is out of range or spec is invalid
+    """
+    if spec.lower() == "all":
+        return list(range(1, max_channel + 1))
+
+    channels = []
+    for part in spec.split(","):
+        part = part.strip()
+        if "-" in part:
+            try:
+                start, end = part.split("-", 1)
+                channels.extend(range(int(start), int(end) + 1))
+            except ValueError:
+                raise ValueError(f"Invalid range: {part}")
+        else:
+            try:
+                channels.append(int(part))
+            except ValueError:
+                raise ValueError(f"Invalid channel number: {part}")
+
+    # Validate range
+    for ch in channels:
+        if not 1 <= ch <= max_channel:
+            raise ValueError(f"Channel {ch} out of range (1-{max_channel})")
+
+    return sorted(set(channels))
+
+
+def _parse_fader_value(value: str, current: float = None) -> tuple[float, bool]:
+    """Parse fader value with relative adjustment support.
+
+    Args:
+        value: String value (absolute like '-6' or relative like '+3' or '--3')
+        current: Current value (required for relative adjustments)
+
+    Returns:
+        Tuple of (new_value, is_relative)
+    """
+    value = value.strip()
+
+    # Check for relative adjustment: +N (increase) or --N (decrease, double dash)
+    if value.startswith("+"):
+        if current is None:
+            raise ValueError("Cannot use relative adjustment without current value")
+        delta = float(value[1:])
+        return current + delta, True
+    elif value.startswith("--"):
+        # Double dash means relative decrease (since single - is negative dB)
+        if current is None:
+            raise ValueError("Cannot use relative adjustment without current value")
+        delta = float(value[2:])
+        return current - delta, True
+    else:
+        # Absolute value (including negative dB like -6)
+        return float(value), False
+
+
 def _access_property(
     obj, prop: str, value: Optional[str], channel_type: str, num: Optional[int], ctx
 ) -> Optional[dict]:
@@ -441,15 +754,21 @@ def _access_property(
     if prop.startswith("send."):
         send_num = int(prop.split(".")[1])
         if not hasattr(obj, "send"):
-            raise click.ClickException(f"Channel type does not support sends")
+            raise click.ClickException("Channel type does not support sends")
         if not 1 <= send_num <= len(obj.send):
             raise click.ClickException(f"Send {send_num} out of range")
         send = obj.send[send_num - 1]
         if value is None:
             return {"send": send_num, "level": send.level, "unit": "dB"}
-        send.level = float(value)
+        # Support relative adjustments for send levels
+        current = send.level
+        new_value, is_relative = _parse_fader_value(value, current)
+        send.level = new_value
         if not ctx.quiet:
-            click.echo(f"send.{send_num} = {value} dB")
+            if is_relative:
+                click.echo(f"send.{send_num} = {new_value:.1f} dB ({value})")
+            else:
+                click.echo(f"send.{send_num} = {new_value:.1f} dB")
         return None
 
     # Standard property access
@@ -480,12 +799,21 @@ def _access_property(
             result["unit"] = unit
         return result
     else:
-        # Set the value
-        converted = converter(value)
-        setattr(subobj, attr_name, converted)
-        if not ctx.quiet:
-            display_val = value
-            click.echo(f"{prop} = {display_val}")
+        # Set the value - handle fader with relative adjustment support
+        if prop == "fader":
+            current = getattr(subobj, attr_name)
+            new_value, is_relative = _parse_fader_value(value, current)
+            setattr(subobj, attr_name, new_value)
+            if not ctx.quiet:
+                if is_relative:
+                    click.echo(f"{prop} = {new_value:.1f} dB ({value})")
+                else:
+                    click.echo(f"{prop} = {new_value:.1f} dB")
+        else:
+            converted = converter(value)
+            setattr(subobj, attr_name, converted)
+            if not ctx.quiet:
+                click.echo(f"{prop} = {value}")
         return None
 
 
@@ -500,11 +828,23 @@ def scene():
 
 @scene.command("load")
 @click.argument("scene_num", type=int)
+@click.option("-f", "--force", is_flag=True, help="Skip confirmation prompt")
 @pass_context
-def scene_load(ctx, scene_num):
-    """Load a scene (1-64)."""
+def scene_load(ctx, scene_num, force):
+    """Load a scene (1-64).
+
+    By default, prompts for confirmation when running interactively.
+    Use --force to skip the confirmation.
+    """
     if not 1 <= scene_num <= 64:
         raise click.ClickException("Scene number must be 1-64")
+
+    # Prompt for confirmation in interactive mode unless --force
+    if not force and sys.stdin.isatty() and not ctx.quiet:
+        if not click.confirm(
+            f"Load scene {scene_num}? This will overwrite current mixer state"
+        ):
+            raise click.Abort()
 
     ctx.connect()
     try:
@@ -520,20 +860,53 @@ def scene_load(ctx, scene_num):
 
 @scene.command("save")
 @click.argument("scene_num", type=int)
+@click.option("--name", help="Scene name to save")
 @pass_context
-def scene_save(ctx, scene_num):
-    """Save to a scene slot (1-64)."""
+def scene_save(ctx, scene_num, name):
+    """Save to a scene slot (1-64).
+
+    Optionally set the scene name with --name.
+    """
     if not 1 <= scene_num <= 64:
         raise click.ClickException("Scene number must be 1-64")
 
     ctx.connect()
     try:
+        # Set scene name if provided
+        if name:
+            ctx.mixer.send(f"/-snap/{scene_num - 1}/name", name)
+
         # Use raw OSC command for scene save
         ctx.mixer.send("/-snap/save", scene_num - 1)
         if not ctx.quiet:
-            click.echo(f"Saved to scene {scene_num}")
+            if name:
+                click.echo(f'Saved to scene {scene_num} "{name}"')
+            else:
+                click.echo(f"Saved to scene {scene_num}")
         if ctx.json_output:
-            click.echo(json.dumps({"action": "save", "scene": scene_num}))
+            data = {"action": "save", "scene": scene_num}
+            if name:
+                data["name"] = name
+            click.echo(json.dumps(data))
+    finally:
+        ctx.disconnect()
+
+
+@scene.command("show")
+@click.argument("scene_num", type=int)
+@pass_context
+def scene_show(ctx, scene_num):
+    """Show details for a scene (1-64)."""
+    if not 1 <= scene_num <= 64:
+        raise click.ClickException("Scene number must be 1-64")
+
+    ctx.connect()
+    try:
+        name_response = ctx.mixer.query(f"/-snap/{scene_num - 1}/name")
+        name = name_response[0] if name_response else ""
+
+        data = {"slot": scene_num, "name": name}
+        ctx.output(data, f'Scene {scene_num}: "{name}"')
     finally:
         ctx.disconnect()
 
@@ -643,6 +1016,200 @@ def _show_meters(ctx):
         mute_str = " M" if muted else "  "
         bar = _level_bar(fader, 20)
         click.echo(f"{i+1:2d} {name[:8]:8s} {bar} {fader:+6.1f}{mute_str}")
+
+
+# --------------------------------------------------------------------------
+# Batch command
+# --------------------------------------------------------------------------
+@cli.command("batch")
+@click.option(
+    "-f",
+    "--file",
+    "input_file",
+    type=click.File("r"),
+    default="-",
+    help="Command file (default: stdin)",
+)
+@click.option("--continue-on-error", is_flag=True, help="Continue after errors")
+@pass_context
+def batch_cmd(ctx, input_file, continue_on_error):
+    """Execute commands from file or stdin.
+
+    Each line is a command (same syntax as CLI). Lines starting with # are
+    comments. Blank lines are ignored.
+
+    \b
+    EXAMPLES:
+        echo "ch 1 mute on" | xair batch
+        xair batch -f soundcheck.txt
+        xair batch --continue-on-error < commands.txt
+    """
+    ctx.connect()
+    try:
+        for line_num, line in enumerate(input_file, 1):
+            line = line.strip()
+
+            # Skip empty lines and comments
+            if not line or line.startswith("#"):
+                continue
+
+            try:
+                # Parse the command line
+                args = shlex.split(line)
+                if not args:
+                    continue
+
+                # Execute the command
+                _execute_batch_line(ctx, args, line_num)
+
+            except Exception as e:
+                click.echo(f"Line {line_num}: {e}", err=True)
+                if not continue_on_error:
+                    sys.exit(EXIT_ERROR)
+    finally:
+        ctx.disconnect()
+
+
+def _execute_batch_line(ctx, args: list, line_num: int):
+    """Execute a single batch command line.
+
+    Supports: ch, bus, lr, dca, fx, rtn, raw commands.
+    Supports multi-channel specs (1-4, 1,3,5, all).
+    """
+    if not args:
+        return
+
+    cmd = args[0]
+    cmd_args = args[1:]
+
+    if cmd == "ch" and len(cmd_args) >= 1:
+        channels = parse_channel_spec(cmd_args[0], len(ctx.mixer.strip))
+        for channel in channels:
+            _channel_control(ctx, "strip", channel, tuple(cmd_args[1:]))
+    elif cmd == "bus" and len(cmd_args) >= 1:
+        buses = parse_channel_spec(cmd_args[0], len(ctx.mixer.bus))
+        for bus_num in buses:
+            _channel_control(ctx, "bus", bus_num, tuple(cmd_args[1:]))
+    elif cmd == "lr":
+        _channel_control(ctx, "lr", None, tuple(cmd_args))
+    elif cmd == "dca" and len(cmd_args) >= 1:
+        dcas = parse_channel_spec(cmd_args[0], len(ctx.mixer.dca))
+        for dca_num in dcas:
+            _channel_control(ctx, "dca", dca_num, tuple(cmd_args[1:]))
+    elif cmd == "fx" and len(cmd_args) >= 1:
+        fxs = parse_channel_spec(cmd_args[0], len(ctx.mixer.fx))
+        for fx_num in fxs:
+            _channel_control(ctx, "fx", fx_num, tuple(cmd_args[1:]))
+    elif cmd == "rtn" and len(cmd_args) >= 1:
+        rtns = parse_channel_spec(cmd_args[0], len(ctx.mixer.fxreturn))
+        for rtn_num in rtns:
+            _channel_control(ctx, "fxreturn", rtn_num, tuple(cmd_args[1:]))
+    elif cmd == "raw" and len(cmd_args) >= 1:
+        path = cmd_args[0]
+        value = cmd_args[1] if len(cmd_args) > 1 else None
+        if value:
+            try:
+                if "." in value:
+                    value = float(value)
+                else:
+                    value = int(value)
+            except ValueError:
+                pass
+            ctx.mixer.send(path, value)
+        else:
+            result = ctx.mixer.query(path)
+            click.echo(f"{path} = {result}")
+    else:
+        raise click.ClickException(f"Unknown command: {cmd}")
+
+
+# --------------------------------------------------------------------------
+# Completion command
+# --------------------------------------------------------------------------
+@cli.command("completion")
+@click.argument("shell", type=click.Choice(["bash", "zsh", "fish"]))
+def completion_cmd(shell):
+    """Generate shell completion script.
+
+    \b
+    EXAMPLES:
+        xair completion bash >> ~/.bashrc
+        xair completion zsh >> ~/.zshrc
+        xair completion fish > ~/.config/fish/completions/xair.fish
+    """
+    from click.shell_completion import get_completion_class
+
+    comp_cls = get_completion_class(shell)
+    comp = comp_cls(cli, {}, "xair", "_XAIR_COMPLETE")
+    click.echo(comp.source())
+
+
+# --------------------------------------------------------------------------
+# Config commands
+# --------------------------------------------------------------------------
+DEFAULT_CONFIG = """\
+# xair CLI configuration
+
+[connection]
+# ip = "192.168.1.50"
+# model = "XR18"
+
+[defaults]
+# timeout = 5.0
+"""
+
+
+@cli.group()
+def config():
+    """Manage configuration."""
+    pass
+
+
+@config.command("show")
+@pass_context
+def config_show(ctx):
+    """Show active configuration.
+
+    Displays the loaded configuration file and its contents.
+    """
+    for path in CONFIG_PATHS:
+        if path.exists():
+            click.echo(f"Config loaded from: {path}")
+            click.echo("-" * 40)
+            with open(path) as f:
+                click.echo(f.read())
+            return
+
+    click.echo("No config file found. Searched:")
+    for path in CONFIG_PATHS:
+        click.echo(f"  {path}")
+
+
+@config.command("init")
+@click.option(
+    "--path",
+    type=click.Path(),
+    default="~/.config/xair/config.toml",
+    help="Config file path",
+)
+@click.option("-f", "--force", is_flag=True, help="Overwrite existing file")
+def config_init(path, force):
+    """Create a default configuration file.
+
+    \b
+    EXAMPLES:
+        xair config init                        # Create in default location
+        xair config init --path ./xair.toml    # Create in current directory
+    """
+    config_path = Path(path).expanduser()
+
+    if config_path.exists() and not force:
+        if not click.confirm(f"{config_path} exists. Overwrite?"):
+            raise click.Abort()
+
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(DEFAULT_CONFIG)
+    click.echo(f"Created {config_path}")
 
 
 def main():
