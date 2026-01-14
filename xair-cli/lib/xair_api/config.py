@@ -193,11 +193,11 @@ def _make_links_mixin(kind):
             'link_dyn': bool_prop('linkcfg/dyn'),
             'link_fader_mute': bool_prop('linkcfg/fdrmute'),
             **{
-                f'chlink{i}_{i+1}': bool_prop(f'chlink/{i}-{i+1}')
+                f'chlink{i}_{i + 1}': bool_prop(f'chlink/{i}-{i + 1}')
                 for i in range(1, kind.num_strip, 2)
             },
             **{
-                f'buslink{i}_{i+1}': bool_prop(f'buslink/{i}-{i+1}')
+                f'buslink{i}_{i + 1}': bool_prop(f'buslink/{i}-{i + 1}')
                 for i in range(1, kind.num_bus, 2)
             },
         },
