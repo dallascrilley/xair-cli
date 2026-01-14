@@ -90,11 +90,11 @@ class XAirRemote(abc.ABC):
         self.server.serve_forever()
 
     def msg_handler(self, addr, *data):
-        self.logger.debug(f"received: {addr} {data if data else ''}")
+        self.logger.debug(f'received: {addr} {data if data else ""}')
         self._info_response = data[:]
 
     def send(self, addr: str, param: Optional[str] = None):
-        self.logger.debug(f"sending: {addr} {param if param is not None else ''}")
+        self.logger.debug(f'sending: {addr} {param if param is not None else ""}')
         self.server.send_message(addr, param)
 
     def query(self, address):
