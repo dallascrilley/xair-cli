@@ -10,6 +10,8 @@ EXAMPLES:
     xair bus 1 fader 0            # Set bus 1 to unity
     xair scene load 1             # Load scene 1
     xair status                   # Show mixer overview
+
+Need help? Report issues at: https://github.com/dallascrilley/xair/issues
 """
 
 import sys

@@ -1,5 +1,7 @@
 """Shared utilities for CLI commands."""
 
+from difflib import get_close_matches
+
 
 def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
     """Parse channel specification.
@@ -43,6 +45,27 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
             raise ValueError(f"Channel {ch} out of range (1-{max_channel})")
 
     return sorted(set(channels))
+
+
+def validate_property(prop_name: str, valid_props: list[str]) -> None:
+    """Validate property name and suggest alternatives if invalid.
+
+    Args:
+        prop_name: Property name to validate
+        valid_props: List of valid property names
+
+    Raises:
+        ValueError: If property is invalid, with suggestions if available
+    """
+    if prop_name not in valid_props:
+        suggestions = get_close_matches(prop_name, valid_props, n=1, cutoff=0.6)
+        if suggestions:
+            raise ValueError(
+                f"Invalid property '{prop_name}'. Did you mean '{suggestions[0]}'?"
+            )
+        raise ValueError(
+            f"Invalid property '{prop_name}'. Valid: {', '.join(valid_props)}"
+        )
 
 
 def level_bar(db: float, width: int = 10) -> str:

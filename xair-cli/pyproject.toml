@@ -14,6 +14,13 @@ dependencies = [
     "click>=8.0.0,<9.0.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.8.0",
+    "pyinstaller>=6.0.0",
+]
+
 [project.scripts]
 xair = "xair:main"
 
