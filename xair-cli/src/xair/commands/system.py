@@ -46,6 +46,15 @@ def discover(ctx, timeout):
 
     if not mixers:
         click.echo("No mixers found", err=True)
+        click.echo("\nTips:", err=True)
+        click.echo(
+            "  - Make sure the mixer is on and connected to the network", err=True
+        )
+        click.echo("  - Try a longer timeout: xair discover --timeout 10", err=True)
+        click.echo(
+            "  - Specify IP directly if you know it: xair --ip 192.168.1.50 info",
+            err=True,
+        )
         sys.exit(EXIT_NOT_FOUND)
 
     if ctx.json_output:
@@ -58,6 +67,15 @@ def discover(ctx, timeout):
     else:
         for m in mixers:
             click.echo(f'{m["ip"]:15s}  {m["model"]:5s}  "{m["name"]}"')
+
+        # Show next steps if not quiet
+        if not ctx.quiet and mixers:
+            click.echo("\nNext steps:", err=True)
+            click.echo(
+                f"  xair config init --ip {mixers[0]['ip']} --model {mixers[0]['model']}",
+                err=True,
+            )
+            click.echo(f"  xair --ip {mixers[0]['ip']} info", err=True)
 
 
 @click.command()
