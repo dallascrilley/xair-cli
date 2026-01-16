@@ -1,5 +1,5 @@
 [project]
-name = "xair-cli"
+name = "dc-xair-cli"
 version = "2.4.1"
 description = "CLI to control Behringer X-Air | Midas MR mixers through OSC"
 authors = [
