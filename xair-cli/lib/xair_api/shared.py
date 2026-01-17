@@ -1,4 +1,5 @@
-from typing import Optional, Union
+import logging
+from typing import Optional, Union, Any, Sequence, TYPE_CHECKING
 
 from . import util
 from .meta import geq_prop
@@ -8,7 +9,28 @@ Classes shared by /ch, /rtn, /rtn/aux, /bus, /fxsend, /lr
 """
 
 
-class Config:
+if TYPE_CHECKING:
+
+    class _MixinAttrs:
+        @property
+        def address(self) -> str: ...
+
+        @property
+        def logger(self) -> logging.Logger: ...
+
+        def getter(self, param: str) -> Sequence[Any]: ...
+
+        def setter(self, param: str, val: object) -> None: ...
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+
+else:
+
+    class _MixinAttrs:
+        pass
+
+
+class Config(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Config, self).address
@@ -47,7 +69,7 @@ class Config:
         self.setter('rtnsrc', val)
 
 
-class Preamp:
+class Preamp(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Preamp, self).address
@@ -102,7 +124,7 @@ class Preamp:
         self.setter('hpf', util.log_set(20, 400, val))
 
 
-class Gate:
+class Gate(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Gate, self).address
@@ -221,7 +243,7 @@ class Gate:
         self.setter('filter/f', util.log_set(20, 20000, val))
 
 
-class Dyn:
+class Dyn(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Dyn, self).address
@@ -401,7 +423,7 @@ class Dyn:
         self.setter('filter/f', util.log_set(20, 20000, val))
 
 
-class Insert:
+class Insert(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Insert, self).address
@@ -424,7 +446,7 @@ class Insert:
         self.setter('sel', val)
 
 
-class EQ:
+class EQ(_MixinAttrs):
     @classmethod
     def make_fourband(cls, _cls, remote, index=None):
         EQBand_cls = type('EQBand', (EQ.EQBand, _cls), {})
@@ -480,7 +502,7 @@ class EQ:
             self.logger.warning(f'mode got {val}, expected one of {opts}')
         self.setter('mode', opts.index(val))
 
-    class EQBand:
+    class EQBand(_MixinAttrs):
         def __init__(self, i, remote, index):
             super(EQ.EQBand, self).__init__(remote, index)
             self.i = i
@@ -537,7 +559,7 @@ class EQ:
             self.setter('q', util.log_set(0.3, 10, val))
 
 
-class GEQ:
+class GEQ(_MixinAttrs):
     @classmethod
     def make(cls):
         # fmt: off
@@ -564,7 +586,7 @@ class GEQ:
         return f'{root}/geq'
 
 
-class Mix:
+class Mix(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Mix, self).address
@@ -597,7 +619,7 @@ class Mix:
         self.setter('lr', 1 if val else 0)
 
 
-class Group:
+class Group(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Group, self).address
@@ -620,7 +642,7 @@ class Group:
         self.setter('mute', val)
 
 
-class Automix:
+class Automix(_MixinAttrs):
     @property
     def address(self) -> str:
         root = super(Automix, self).address
@@ -647,7 +669,7 @@ class Automix:
         self.setter('weight', util.lin_set(-12, 12, val))
 
 
-class Send:
+class Send(_MixinAttrs):
     def __init__(self, i, remote, index: Optional[int] = None):
         super(Send, self).__init__(remote, index)
         self.i = i + 1

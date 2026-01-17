@@ -480,6 +480,6 @@ Priority test cases:
 
 ---
 
-## Temporary Typecheck Scope
+## Typecheck Scope
 
-- mypy excludes `xair-cli/lib/xair_api/` and a few CLI modules with known type gaps; scope will be tightened later.
+- mypy checks `xair-cli/src` and `xair-cli/lib`.

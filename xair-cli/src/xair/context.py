@@ -2,7 +2,7 @@
 
 import json
 import sys
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 import click
 
@@ -10,6 +10,10 @@ import xair_api
 from xair_api.errors import XAirRemoteConnectionTimeoutError, XAirRemoteError
 
 from xair.constants import EXIT_CONNECTION, EXIT_TIMEOUT, EXIT_USAGE
+
+
+if TYPE_CHECKING:
+    from xair_api.xair import XAirRemote
 
 
 class Context:
@@ -25,9 +29,9 @@ class Context:
         self.verbose: bool = False
         self.timeout: float = 5.0
         self.dry_run: bool = False
-        self.mixer = None
+        self.mixer: Optional["XAirRemote"] = None
 
-    def connect(self):
+    def connect(self) -> None:
         """Connect to the mixer."""
         if self.dry_run:
             if self.verbose:
@@ -67,12 +71,14 @@ class Context:
             click.echo("\nCheck mixer IP and network connection.", err=True)
             sys.exit(EXIT_CONNECTION)
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Disconnect from the mixer."""
         if self.mixer:
             self.mixer.__exit__(None, None, None)
 
-    def output(self, data: dict, human_format: str = None):
+    def output(
+        self, data: dict[str, object], human_format: Optional[str] = None
+    ) -> None:
         """Output data in JSON, plain, or human-readable format."""
         if self.json_output:
             click.echo(json.dumps(data))

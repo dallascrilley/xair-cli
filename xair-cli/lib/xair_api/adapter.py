@@ -7,19 +7,19 @@ from .rtn import FxRtn as IFxRtn
 
 class Bus(IBus):
     @property
-    def address(self):
+    def address(self) -> str:
         return f'/bus/{str(self.index).zfill(2)}'
 
 
 class AuxRtn(IAuxRtn):
     @property
-    def address(self):
+    def address(self) -> str:
         return f'/auxin/{str(self.index).zfill(2)}'
 
 
 class FxRtn(IFxRtn):
     @property
-    def address(self):
+    def address(self) -> str:
         return f'/fxrtn/{str(self.index).zfill(2)}'
 
 
@@ -43,5 +43,5 @@ class Matrix(ILR):
 
 class HeadAmp(IHeadAmp):
     @property
-    def address(self):
+    def address(self) -> str:
         return f'/headamp/{str(self.index).zfill(3)}'
