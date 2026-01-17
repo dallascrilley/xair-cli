@@ -2,6 +2,7 @@
 
 import json
 import sys
+from functools import wraps
 from typing import Optional, TYPE_CHECKING
 
 import click
@@ -14,6 +15,27 @@ from xair.constants import EXIT_CONNECTION, EXIT_TIMEOUT, EXIT_USAGE
 
 if TYPE_CHECKING:
     from xair_api.xair import XAirRemote
+
+
+def requires_connection(func):
+    """Decorator that handles connect/disconnect boilerplate for commands.
+
+    Usage:
+        @click.command()
+        @pass_context
+        @requires_connection
+        def my_command(ctx):
+            # ctx.mixer is now connected and will auto-disconnect
+            ...
+    """
+    @wraps(func)
+    def wrapper(ctx, *args, **kwargs):
+        ctx.connect()
+        try:
+            return func(ctx, *args, **kwargs)
+        finally:
+            ctx.disconnect()
+    return wrapper
 
 
 class Context:

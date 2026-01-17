@@ -7,27 +7,24 @@ import time
 import click
 
 from xair.constants import EXIT_NOT_FOUND, EXIT_USAGE
-from xair.context import pass_context
+from xair.context import pass_context, requires_connection
 from xair.discover import discover_mixers
 from xair.utils import level_bar
 
 
 @click.command()
 @pass_context
+@requires_connection
 def info(ctx):
     """Show mixer model, IP, and firmware info."""
-    ctx.connect()
-    try:
-        info_data = ctx.mixer.info_response
-        data = {
-            "ip": info_data[0] if len(info_data) > 0 else ctx.ip,
-            "name": info_data[1] if len(info_data) > 1 else "Unknown",
-            "model": info_data[2] if len(info_data) > 2 else ctx.model,
-            "version": info_data[3] if len(info_data) > 3 else "Unknown",
-        }
-        ctx.output(data, f"{data['model']} @ {data['ip']} (v{data['version']})")
-    finally:
-        ctx.disconnect()
+    info_data = ctx.mixer.info_response
+    data = {
+        "ip": info_data[0] if len(info_data) > 0 else ctx.ip,
+        "name": info_data[1] if len(info_data) > 1 else "Unknown",
+        "model": info_data[2] if len(info_data) > 2 else ctx.model,
+        "version": info_data[3] if len(info_data) > 3 else "Unknown",
+    }
+    ctx.output(data, f"{data['model']} @ {data['ip']} (v{data['version']})")
 
 
 @click.command()
@@ -96,6 +93,7 @@ def discover(ctx, timeout):
 @pass_context
 def health(ctx, auto_discover, discover_timeout, details):
     """Run a read-only health check against the configured mixer."""
+    # NOTE: health keeps manual connect/disconnect for timing measurements
     if ctx.dry_run:
         data = {
             "status": "dry-run",
@@ -160,68 +158,62 @@ def health(ctx, auto_discover, discover_timeout, details):
 
 @click.command()
 @pass_context
+@requires_connection
 def status(ctx):
     """Show mixer overview with channel names and levels."""
-    ctx.connect()
-    try:
-        channels = []
-        for i, strip in enumerate(ctx.mixer.strip):
-            name = strip.config.name or f"Ch {i + 1}"
-            fader = strip.mix.fader
-            muted = not strip.mix.on
-            channels.append(
-                {
-                    "channel": i + 1,
-                    "name": name,
-                    "fader": fader,
-                    "muted": muted,
-                }
-            )
+    channels = []
+    for i, strip in enumerate(ctx.mixer.strip):
+        name = strip.config.name or f"Ch {i + 1}"
+        fader = strip.mix.fader
+        muted = not strip.mix.on
+        channels.append(
+            {
+                "channel": i + 1,
+                "name": name,
+                "fader": fader,
+                "muted": muted,
+            }
+        )
 
-        if ctx.json_output:
-            click.echo(json.dumps({"channels": channels}))
-        else:
-            info_data = ctx.mixer.info_response
-            model = info_data[2] if len(info_data) > 2 else ctx.model
-            ip = info_data[0] if len(info_data) > 0 else ctx.ip
-            click.echo(f"{model} @ {ip}")
-            click.echo("-" * 40)
-            for ch in channels:
-                mute_str = " (muted)" if ch["muted"] else ""
-                bar = level_bar(ch["fader"])
-                click.echo(
-                    f"CH {ch['channel']:02d} [{ch['name'][:8]:8s}] {bar} {ch['fader']:+.1f} dB{mute_str}"
-                )
-    finally:
-        ctx.disconnect()
+    if ctx.json_output:
+        click.echo(json.dumps({"channels": channels}))
+    else:
+        info_data = ctx.mixer.info_response
+        model = info_data[2] if len(info_data) > 2 else ctx.model
+        ip = info_data[0] if len(info_data) > 0 else ctx.ip
+        click.echo(f"{model} @ {ip}")
+        click.echo("-" * 40)
+        for ch in channels:
+            mute_str = " (muted)" if ch["muted"] else ""
+            bar = level_bar(ch["fader"])
+            click.echo(
+                f"CH {ch['channel']:02d} [{ch['name'][:8]:8s}] {bar} {ch['fader']:+.1f} dB{mute_str}"
+            )
 
 
 @click.command("meters")
 @click.option("--watch", is_flag=True, help="Continuously update (Ctrl-C to stop)")
 @pass_context
+@requires_connection
 def meters_cmd(ctx, watch):
     """Show channel levels.
 
     Note: Meters require continuous polling and may not be accurate
     for brief snapshots.
     """
-    ctx.connect()
-    try:
-        if watch:
-            click.echo("Press Ctrl-C to stop")
-            import time
+    if watch:
+        click.echo("Press Ctrl-C to stop")
+        import time
 
-            try:
-                while True:
-                    _show_meters(ctx)
-                    time.sleep(0.1)
-                    click.clear()
-            except KeyboardInterrupt:
-                pass
-        else:
-            _show_meters(ctx)
-    finally:
-        ctx.disconnect()
+        try:
+            while True:
+                _show_meters(ctx)
+                time.sleep(0.1)
+                click.clear()
+        except KeyboardInterrupt:
+            pass
+    else:
+        _show_meters(ctx)
 
 
 def _show_meters(ctx):

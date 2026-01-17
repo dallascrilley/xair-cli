@@ -5,7 +5,7 @@ from typing import Optional, Callable, Any
 
 import click
 
-from xair.context import pass_context
+from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec, parse_fader_value
 
 
@@ -20,6 +20,7 @@ class PropSpec:
 @click.argument("channel_spec")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def channel_cmd(ctx, channel_spec, args):
     """Control input channels.
 
@@ -52,21 +53,19 @@ def channel_cmd(ctx, channel_spec, args):
         xair ch 1,3,5 fader +3    # Increase fader by 3 dB
         xair ch 1 send.1 -10      # Set send to bus 1
     """
-    ctx.connect()
     try:
         channels = parse_channel_spec(channel_spec, len(ctx.mixer.strip))
         for ch in channels:
             _channel_control(ctx, "strip", ch, args)
     except ValueError as e:
         raise click.ClickException(str(e))
-    finally:
-        ctx.disconnect()
 
 
 @click.command("bus")
 @click.argument("bus_spec")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def bus_cmd(ctx, bus_spec, args):
     """Control output buses.
 
@@ -93,20 +92,18 @@ def bus_cmd(ctx, bus_spec, args):
         xair bus all mute on      # Mute all buses
         xair bus 1-4 fader --3    # Decrease all by 3 dB
     """
-    ctx.connect()
     try:
         buses = parse_channel_spec(bus_spec, len(ctx.mixer.bus))
         for bus_num in buses:
             _channel_control(ctx, "bus", bus_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
-    finally:
-        ctx.disconnect()
 
 
 @click.command("lr")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def lr_cmd(ctx, args):
     """Control main L/R output.
 
@@ -115,17 +112,14 @@ def lr_cmd(ctx, args):
         xair lr fader -3          # Set main output to -3 dB
         xair lr mute on           # Mute main output
     """
-    ctx.connect()
-    try:
-        _channel_control(ctx, "lr", None, args)
-    finally:
-        ctx.disconnect()
+    _channel_control(ctx, "lr", None, args)
 
 
 @click.command("dca")
 @click.argument("dca_spec")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def dca_cmd(ctx, dca_spec, args):
     """Control DCA groups.
 
@@ -141,21 +135,19 @@ def dca_cmd(ctx, dca_spec, args):
         xair dca all mute on      # Mute all DCAs
         xair dca 1 fader 0        # Set DCA fader
     """
-    ctx.connect()
     try:
         dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca))
         for dca_num in dcas:
             _channel_control(ctx, "dca", dca_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
-    finally:
-        ctx.disconnect()
 
 
 @click.command("fx")
 @click.argument("fx_spec")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def fx_cmd(ctx, fx_spec, args):
     """Control FX slots.
 
@@ -164,21 +156,19 @@ def fx_cmd(ctx, fx_spec, args):
         xair fx 1 type 5          # Set FX type
         xair fx all               # Show all FX slots
     """
-    ctx.connect()
     try:
         fxs = parse_channel_spec(fx_spec, len(ctx.mixer.fx))
         for fx_num in fxs:
             _channel_control(ctx, "fx", fx_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
-    finally:
-        ctx.disconnect()
 
 
 @click.command("rtn")
 @click.argument("rtn_spec")
 @click.argument("args", nargs=-1)
 @pass_context
+@requires_connection
 def rtn_cmd(ctx, rtn_spec, args):
     """Control FX returns.
 
@@ -187,15 +177,12 @@ def rtn_cmd(ctx, rtn_spec, args):
         xair rtn 1 fader -6       # Set FX return level
         xair rtn all mute off     # Unmute all FX returns
     """
-    ctx.connect()
     try:
         rtns = parse_channel_spec(rtn_spec, len(ctx.mixer.fxreturn))
         for rtn_num in rtns:
             _channel_control(ctx, "fxreturn", rtn_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
-    finally:
-        ctx.disconnect()
 
 
 def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple) -> None:
