@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.3](https://github.com/dallascrilley/xair-cli/compare/v2.4.2...v2.4.3) (2026-01-17)
+
+
+### Documentation
+
+* clarify install instructions ([#12](https://github.com/dallascrilley/xair-cli/issues/12)) ([23090db](https://github.com/dallascrilley/xair-cli/commit/23090db0780b4a26991ac1e6ed6382b8acb7e81c))
+
 ## [2.4.2](https://github.com/dallascrilley/xair-cli/compare/v2.4.1...v2.4.2) (2026-01-17)
 
 
