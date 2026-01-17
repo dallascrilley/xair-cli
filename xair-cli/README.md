@@ -20,6 +20,16 @@ Command-line interface for controlling Behringer XAir and Midas MR digital mixer
 
 ## Installation
 
+From PyPI (package name: `dc-xair-cli`, CLI: `xair`):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install dc-xair-cli
+```
+
+From source (repo root):
+
 ```bash
 ./setup.sh
 ```
@@ -29,7 +39,7 @@ Or manually:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e "./xair-cli"
 ```
 
 ## Quick Start
