@@ -3,12 +3,12 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional, Union, Any, Sequence, Type
 
 try:
     import tomllib
 except ModuleNotFoundError:
-    import tomli as tomllib
+    import tomli as tomllib  # type: ignore[import-not-found]
 
 from pythonosc.dispatcher import Dispatcher
 from pythonosc.osc_message_builder import OscMessageBuilder
@@ -28,18 +28,25 @@ from .strip import Strip
 
 logger = logging.getLogger(__name__)
 
+OSCArg = Union[str, bytes, bool, int, float, tuple[int, int, int, int], list[Any]]
+
 
 class OSCClientServer(BlockingOSCUDPServer):
     def __init__(self, address: str, dispatcher: Dispatcher):
         super().__init__(('', 0), dispatcher)
         self.xr_address = address
 
-    def send_message(self, address: str, vals: Optional[Union[str, list]]):
+    def send_message(
+        self, address: str, vals: Optional[Union[OSCArg, list[OSCArg]]]
+    ) -> None:
         builder = OscMessageBuilder(address=address)
-        vals = vals if vals is not None else []
-        if not isinstance(vals, list):
-            vals = [vals]
-        for val in vals:
+        if vals is None:
+            vals_list: list[OSCArg] = []
+        elif isinstance(vals, list):
+            vals_list = vals
+        else:
+            vals_list = [vals]
+        for val in vals_list:
             builder.add_arg(val)
         msg = builder.build()
         self.socket.sendto(msg.dgram, self.xr_address)
@@ -48,18 +55,19 @@ class OSCClientServer(BlockingOSCUDPServer):
 class XAirRemote(abc.ABC):
     """Handles the communication with the mixer via the OSC protocol"""
 
-    _info_response = []
+    _info_response: list[Any] = []
 
     def __init__(self, **kwargs):
         dispatcher = Dispatcher()
         dispatcher.set_default_handler(self.msg_handler)
-        self.xair_ip = kwargs['ip'] or self._ip_from_toml()
+        self.xair_ip: Optional[str] = kwargs['ip'] or self._ip_from_toml()
         self.xair_port = kwargs['port']
         self._delay = kwargs['delay']
         self.connect_timeout = kwargs['connect_timeout']
         self.logger = logger.getChild(self.__class__.__name__)
         if not self.xair_ip:
             raise XAirRemoteError('No valid ip detected')
+        assert self.xair_ip is not None
         self.server = OSCClientServer((self.xair_ip, self.xair_port), dispatcher)
 
     def __enter__(self):
@@ -68,7 +76,7 @@ class XAirRemote(abc.ABC):
         self.validate_connection()
         return self
 
-    def _ip_from_toml(self) -> str:
+    def _ip_from_toml(self) -> Optional[str]:
         filepath = Path.cwd() / 'config.toml'
         with open(filepath, 'rb') as f:
             conn = tomllib.load(f)
@@ -93,11 +101,12 @@ class XAirRemote(abc.ABC):
         self.logger.debug(f'received: {addr} {data if data else ""}')
         self._info_response = data[:]
 
-    def send(self, addr: str, param: Optional[str] = None):
-        self.logger.debug(f'sending: {addr} {param if param is not None else ""}')
+    def send(self, addr: str, param: Optional[Union[OSCArg, list[OSCArg]]] = None):
+        param_repr = repr(param) if param is not None else ''
+        self.logger.debug(f'sending: {addr} {param_repr}')
         self.server.send_message(addr, param)
 
-    def query(self, address):
+    def query(self, address: str) -> Sequence[Any]:
         self.send(address)
         time.sleep(self._delay)
         return self.info_response
@@ -106,7 +115,7 @@ class XAirRemote(abc.ABC):
         self.server.shutdown()
 
 
-def _make_remote(kind: KindMap) -> XAirRemote:
+def _make_remote(kind: KindMap) -> Type[XAirRemote]:
     """
     Creates a new XAIR remote class.
 
@@ -175,17 +184,19 @@ def _make_remote(kind: KindMap) -> XAirRemote:
     )
 
 
-_remotes = {kind.id_: _make_remote(kind) for kind in kinds.all}
+_remotes: dict[str, Type[XAirRemote]] = {
+    kind.id_: _make_remote(kind) for kind in kinds.all
+}
 
 
-def request_remote_obj(kind_id: str, *args, **kwargs) -> XAirRemote:
+def request_remote_obj(kind_id: str, *args: Any, **kwargs: Any) -> XAirRemote:
     """
     Interface entry point. Wraps factory expression and handles errors
 
     Returns a reference to an XAirRemote class of a kind
     """
 
-    XAIRREMOTE_cls = None
+    XAIRREMOTE_cls: Optional[Type[XAirRemote]] = None
     try:
         XAIRREMOTE_cls = _remotes[kind_id]
     except KeyError as e:

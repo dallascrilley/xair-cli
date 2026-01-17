@@ -1,12 +1,12 @@
 """Configuration loading and management."""
 
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Any
 
 try:
     import tomllib
 except ModuleNotFoundError:
-    import tomli as tomllib
+    import tomli as tomllib  # type: ignore[import-not-found]
 
 # Default config paths (XDG)
 CONFIG_PATHS = [
@@ -27,7 +27,7 @@ DEFAULT_CONFIG = """\
 """
 
 
-def load_config(config_path: Optional[Path] = None) -> dict:
+def load_config(config_path: Optional[Path] = None) -> dict[str, Any]:
     """Load configuration from TOML file."""
     paths = [config_path] if config_path else CONFIG_PATHS
     for path in paths:

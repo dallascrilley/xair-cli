@@ -1,11 +1,19 @@
 """Channel control commands (ch, bus, lr, dca, fx, rtn)."""
 
-from typing import Optional
+from dataclasses import dataclass
+from typing import Optional, Callable, Any
 
 import click
 
 from xair.context import pass_context
 from xair.utils import parse_channel_spec, parse_fader_value
+
+
+@dataclass(frozen=True)
+class PropSpec:
+    subobj: Optional[str]
+    attr: str
+    convert: Callable[[str], Any]
 
 
 @click.command("ch")
@@ -190,33 +198,40 @@ def rtn_cmd(ctx, rtn_spec, args):
         ctx.disconnect()
 
 
-def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple):
+def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple) -> None:
     """Generic channel control logic."""
+    if channel_type != "lr" and num is None:
+        raise click.ClickException("Channel number is required")
     if channel_type == "lr":
         obj = ctx.mixer.lr
     elif channel_type == "strip":
+        assert num is not None
         if not 1 <= num <= len(ctx.mixer.strip):
             raise click.ClickException(
                 f"Channel {num} out of range (1-{len(ctx.mixer.strip)})"
             )
         obj = ctx.mixer.strip[num - 1]
     elif channel_type == "bus":
+        assert num is not None
         if not 1 <= num <= len(ctx.mixer.bus):
             raise click.ClickException(
                 f"Bus {num} out of range (1-{len(ctx.mixer.bus)})"
             )
         obj = ctx.mixer.bus[num - 1]
     elif channel_type == "dca":
+        assert num is not None
         if not 1 <= num <= len(ctx.mixer.dca):
             raise click.ClickException(
                 f"DCA {num} out of range (1-{len(ctx.mixer.dca)})"
             )
         obj = ctx.mixer.dca[num - 1]
     elif channel_type == "fx":
+        assert num is not None
         if not 1 <= num <= len(ctx.mixer.fx):
             raise click.ClickException(f"FX {num} out of range (1-{len(ctx.mixer.fx)})")
         obj = ctx.mixer.fx[num - 1]
     elif channel_type == "fxreturn":
+        assert num is not None
         if not 1 <= num <= len(ctx.mixer.fxreturn):
             raise click.ClickException(
                 f"FX Return {num} out of range (1-{len(ctx.mixer.fxreturn)})"
@@ -238,7 +253,7 @@ def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple):
         ctx.output(result)
 
 
-def _get_channel_props(obj, channel_type: str) -> dict:
+def _get_channel_props(obj, channel_type: str) -> dict[str, object]:
     """Get common properties for a channel."""
     props = {}
 
@@ -264,24 +279,26 @@ def _get_channel_props(obj, channel_type: str) -> dict:
 
 def _access_property(
     obj, prop: str, value: Optional[str], channel_type: str, num: Optional[int], ctx
-) -> Optional[dict]:
+) -> Optional[dict[str, object]]:
     """Access a property on a channel object (get or set)."""
-    prop_map = {
-        "fader": ("mix", "fader", float),
-        "mute": ("mix", "on", lambda v: v.lower() not in ("on", "true", "1"), True),
-        "on": ("mix", "on", lambda v: v.lower() in ("on", "true", "1")),
-        "lr": ("mix", "lr", lambda v: v.lower() in ("on", "true", "1")),
-        "pan": ("mix", "pan", float),
-        "name": ("config", "name", str),
-        "color": ("config", "color", int),
-        "eq": ("eq", "on", lambda v: v.lower() in ("on", "true", "1")),
-        "gate": ("gate", "on", lambda v: v.lower() in ("on", "true", "1")),
-        "comp": ("dyn", "on", lambda v: v.lower() in ("on", "true", "1")),
-        "type": (None, "type", int),
+    prop_map: dict[str, PropSpec] = {
+        "fader": PropSpec("mix", "fader", float),
+        "mute": PropSpec("mix", "on", lambda v: v.lower() not in ("on", "true", "1")),
+        "on": PropSpec("mix", "on", lambda v: v.lower() in ("on", "true", "1")),
+        "lr": PropSpec("mix", "lr", lambda v: v.lower() in ("on", "true", "1")),
+        "pan": PropSpec("mix", "pan", float),
+        "name": PropSpec("config", "name", str),
+        "color": PropSpec("config", "color", int),
+        "eq": PropSpec("eq", "on", lambda v: v.lower() in ("on", "true", "1")),
+        "gate": PropSpec("gate", "on", lambda v: v.lower() in ("on", "true", "1")),
+        "comp": PropSpec("dyn", "on", lambda v: v.lower() in ("on", "true", "1")),
+        "type": PropSpec(None, "type", int),
     }
 
     # Handle gain and phantom via headamp
     if prop == "gain" and channel_type == "strip":
+        if num is None:
+            raise click.ClickException("Channel number is required for gain")
         headamp = ctx.mixer.headamp[num - 1]
         if value is None:
             return {"gain": headamp.gain, "unit": "dB"}
@@ -291,6 +308,8 @@ def _access_property(
         return None
 
     if prop == "phantom" and channel_type == "strip":
+        if num is None:
+            raise click.ClickException("Channel number is required for phantom")
         headamp = ctx.mixer.headamp[num - 1]
         if value is None:
             return {"phantom": headamp.phantom}
@@ -322,19 +341,19 @@ def _access_property(
     if prop not in prop_map:
         raise click.ClickException(f"Unknown property '{prop}'")
 
-    subobj_name, attr_name, converter, *_extra = prop_map[prop]
+    spec = prop_map[prop]
 
-    if subobj_name:
-        if not hasattr(obj, subobj_name):
+    if spec.subobj:
+        if not hasattr(obj, spec.subobj):
             raise click.ClickException(
                 f"Property '{prop}' not available for this channel type"
             )
-        subobj = getattr(obj, subobj_name)
+        subobj = getattr(obj, spec.subobj)
     else:
         subobj = obj
 
     if value is None:
-        val = getattr(subobj, attr_name)
+        val = getattr(subobj, spec.attr)
         if prop == "mute":
             val = not val
         unit = "dB" if prop in ("fader", "pan") else None
@@ -344,17 +363,17 @@ def _access_property(
         return result
     else:
         if prop == "fader":
-            current = getattr(subobj, attr_name)
+            current = getattr(subobj, spec.attr)
             new_value, is_relative = parse_fader_value(value, current)
-            setattr(subobj, attr_name, new_value)
+            setattr(subobj, spec.attr, new_value)
             if not ctx.quiet:
                 if is_relative:
                     click.echo(f"{prop} = {new_value:.1f} dB ({value})")
                 else:
                     click.echo(f"{prop} = {new_value:.1f} dB")
         else:
-            converted = converter(value)
-            setattr(subobj, attr_name, converted)
+            converted = spec.convert(value)
+            setattr(subobj, spec.attr, converted)
             if not ctx.quiet:
                 click.echo(f"{prop} = {value}")
         return None
