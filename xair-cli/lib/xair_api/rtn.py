@@ -5,6 +5,7 @@ from .shared import EQ, Config, Group, Mix, Preamp, Send
 
 class IRtn(IRemoteObject):
     """Abstract Base Class for rtn"""
+
     pass
 
 

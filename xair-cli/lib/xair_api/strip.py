@@ -5,6 +5,7 @@ from .shared import EQ, Automix, Config, Dyn, Gate, Group, Insert, Mix, Preamp, 
 
 class IStrip(IRemoteObject):
     """Abstract Base Class for strips"""
+
     pass
 
 

@@ -5,6 +5,7 @@ from .shared import EQ, GEQ, Config, Dyn, Insert, Mix
 
 class ILR(IRemoteObject):
     """Abstract Base Class for lr"""
+
     pass
 
 

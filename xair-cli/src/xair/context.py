@@ -28,6 +28,7 @@ def requires_connection(func):
             # ctx.mixer is now connected and will auto-disconnect
             ...
     """
+
     @wraps(func)
     def wrapper(ctx, *args, **kwargs):
         ctx.connect()
@@ -35,6 +36,7 @@ def requires_connection(func):
             return func(ctx, *args, **kwargs)
         finally:
             ctx.disconnect()
+
     return wrapper
 
 
