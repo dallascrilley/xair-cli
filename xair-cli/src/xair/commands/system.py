@@ -1,11 +1,12 @@
-"""System commands (info, status, discover, meters)."""
+"""System commands (info, status, discover, meters, health)."""
 
 import json
 import sys
+import time
 
 import click
 
-from xair.constants import EXIT_NOT_FOUND
+from xair.constants import EXIT_NOT_FOUND, EXIT_USAGE
 from xair.context import pass_context
 from xair.discover import discover_mixers
 from xair.utils import level_bar
@@ -76,6 +77,84 @@ def discover(ctx, timeout):
                 err=True,
             )
             click.echo(f"  xair --ip {mixers[0]['ip']} info", err=True)
+
+
+@click.command()
+@click.option(
+    "--auto-discover",
+    is_flag=True,
+    help="Discover mixers automatically if IP is not configured.",
+)
+@click.option(
+    "--discover-timeout",
+    type=float,
+    default=3.0,
+    show_default=True,
+    help="Discovery timeout in seconds.",
+)
+@click.option("--details", is_flag=True, help="Include timing details in output.")
+@pass_context
+def health(ctx, auto_discover, discover_timeout, details):
+    """Run a read-only health check against the configured mixer."""
+    if ctx.dry_run:
+        data = {
+            "status": "dry-run",
+            "ip": ctx.ip or "",
+            "model": ctx.model,
+        }
+        human = (
+            f"DRY RUN: would check {ctx.model} @ {ctx.ip}"
+            if ctx.ip
+            else f"DRY RUN: would check {ctx.model} (no IP configured)"
+        )
+        ctx.output(data, human)
+        return
+
+    discovered = None
+    if not ctx.ip and auto_discover:
+        mixers = discover_mixers(timeout=discover_timeout)
+        if not mixers:
+            click.echo("No mixers found", err=True)
+            click.echo("Try: xair discover --timeout 10", err=True)
+            sys.exit(EXIT_NOT_FOUND)
+        discovered = mixers[0]
+        ctx.ip = discovered.get("ip")
+        ctx.model = discovered.get("model") or ctx.model
+
+    if not ctx.ip:
+        click.echo(
+            "Error: No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
+            err=True,
+        )
+        click.echo("Use --auto-discover to find mixers automatically.", err=True)
+        sys.exit(EXIT_USAGE)
+
+    connect_start = time.monotonic()
+    ctx.connect()
+    connect_ms = int((time.monotonic() - connect_start) * 1000)
+    try:
+        info_start = time.monotonic()
+        info_data = ctx.mixer.info_response
+        info_ms = int((time.monotonic() - info_start) * 1000)
+
+        data = {
+            "status": "ok",
+            "ip": info_data[0] if len(info_data) > 0 else ctx.ip,
+            "name": info_data[1] if len(info_data) > 1 else "Unknown",
+            "model": info_data[2] if len(info_data) > 2 else ctx.model,
+            "version": info_data[3] if len(info_data) > 3 else "Unknown",
+            "connect": "ok",
+            "info": "ok",
+        }
+        if discovered:
+            data["discovered"] = True
+        if details:
+            data["timings_ms"] = {"connect": connect_ms, "info": info_ms}
+    finally:
+        ctx.disconnect()
+
+    human = f"OK: {data['model']} @ {data['ip']} (v{data['version']})"
+    ctx.output(data, human)
 
 
 @click.command()
