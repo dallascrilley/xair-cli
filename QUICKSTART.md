@@ -8,6 +8,14 @@ Get up and running with the xair CLI in minutes.
 ./setup.sh
 ```
 
+Or manually:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e "./xair-cli"
+```
+
 ## Find Your Mixer
 
 ```bash
