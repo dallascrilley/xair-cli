@@ -1,10 +1,31 @@
 import abc
 import logging
+from typing import Any, Sequence, TYPE_CHECKING
 
 from . import kinds, util
 from .meta import bool_prop
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+
+    class _ConfigMixin:
+        @property
+        def address(self) -> str: ...
+
+        @property
+        def logger(self) -> logging.Logger: ...
+
+        def getter(self, param: str) -> Sequence[Any]: ...
+
+        def setter(self, param: str, val: object) -> None: ...
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+
+else:
+
+    class _ConfigMixin:
+        pass
 
 
 class IConfig(abc.ABC):
@@ -14,15 +35,16 @@ class IConfig(abc.ABC):
         self._remote = remote
         self.logger = logger.getChild(self.__class__.__name__)
 
-    def getter(self, param: str):
+    def getter(self, param: str) -> Sequence[Any]:
         return self._remote.query(f'{self.address}/{param}')
 
-    def setter(self, param: str, val: int):
+    def setter(self, param: str, val: object) -> None:
         self._remote.send(f'{self.address}/{param}', val)
 
+    @property
     @abc.abstractmethod
-    def address(self):
-        pass
+    def address(self) -> str:
+        raise NotImplementedError
 
 
 class Config(IConfig):
@@ -68,7 +90,7 @@ class Config(IConfig):
     def amixlock(self, val: bool):
         self.setter('amixlock', 1 if val else 0)
 
-    class MuteGroup:
+    class MuteGroup(_ConfigMixin):
         def __init__(self, remote, i):
             super(Config.MuteGroup, self).__init__(remote)
             self.i = i + 1
@@ -86,7 +108,7 @@ class Config(IConfig):
         def on(self, val: bool):
             self.setter(f'{self.i}', 1 if val else 0)
 
-    class Monitor:
+    class Monitor(_ConfigMixin):
         @property
         def address(self) -> str:
             root = super(Config.Monitor, self).address
