@@ -63,7 +63,7 @@ from xair.commands.docs_cmd import docs
 @click.option(
     "--config", "config_path", type=click.Path(exists=True), help="Config file path"
 )
-@click.version_option(version="2.4.1", prog_name="xair")
+@click.version_option(version="2.4.3", prog_name="xair")
 @pass_context
 def cli(
     ctx,

@@ -112,7 +112,8 @@ def health(ctx, auto_discover, discover_timeout, details):
 
     discovered = None
     if not ctx.ip and auto_discover:
-        mixers = discover_mixers(timeout=discover_timeout)
+        capped_timeout = min(discover_timeout, ctx.timeout)
+        mixers = discover_mixers(timeout=capped_timeout)
         if not mixers:
             click.echo("No mixers found", err=True)
             click.echo("Try: xair discover --timeout 10", err=True)

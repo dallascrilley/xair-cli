@@ -95,7 +95,7 @@ def docs() -> None:
 @click.option(
     "-o",
     "--output",
-    type=click.Path(dir_okay=False, writable=True),
+    type=click.Path(dir_okay=False, writable=True, allow_dash=True),
     help="Write to a specific file (use '-' for stdout).",
 )
 @click.option("--force", is_flag=True, help="Overwrite existing files.")
@@ -114,7 +114,6 @@ def docs_create(ctx, target: str, output: str | None, force: bool, dry_run: bool
 
         if output == "-":
             click.echo(content, nl=True)
-            results.append({"action": "printed", "target": name, "path": "-"})
             continue
 
         if destination.exists() and not force:
@@ -151,7 +150,7 @@ def docs_create(ctx, target: str, output: str | None, force: bool, dry_run: bool
 @click.option(
     "-o",
     "--output",
-    type=click.Path(dir_okay=False, writable=True),
+    type=click.Path(dir_okay=False, writable=True, allow_dash=True),
     help="Write to a specific file (use '-' for stdout).",
 )
 @click.option("--force", is_flag=True, help="Overwrite existing files.")
@@ -170,7 +169,6 @@ def docs_update(ctx, target: str, output: str | None, force: bool, dry_run: bool
 
         if output == "-":
             click.echo(content, nl=True)
-            results.append({"action": "printed", "target": name, "path": "-"})
             continue
 
         if not destination.exists():
