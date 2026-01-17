@@ -16,6 +16,55 @@ class PropSpec:
     convert: Callable[[str], Any]
 
 
+@dataclass(frozen=True)
+class ChannelConfig:
+    """Configuration for a channel type in the dispatch table."""
+
+    mixer_attr: str  # Attribute name on mixer (e.g., "strip", "bus")
+    display_name: str  # Human-readable name for error messages
+    requires_num: bool = True  # Whether channel number is required (False for LR)
+
+
+# Dispatch table: maps channel_type string -> ChannelConfig
+CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
+    "strip": ChannelConfig(mixer_attr="strip", display_name="Channel"),
+    "bus": ChannelConfig(mixer_attr="bus", display_name="Bus"),
+    "lr": ChannelConfig(mixer_attr="lr", display_name="Main L/R", requires_num=False),
+    "dca": ChannelConfig(mixer_attr="dca", display_name="DCA"),
+    "fx": ChannelConfig(mixer_attr="fx", display_name="FX"),
+    "fxreturn": ChannelConfig(mixer_attr="fxreturn", display_name="FX Return"),
+}
+
+
+def _resolve_channel_object(ctx, channel_type: str, num: Optional[int]):
+    """Resolve channel type and number to mixer object using dispatch table.
+
+    Returns the mixer object for the given channel type and number.
+    Raises ClickException for invalid types or out-of-range numbers.
+    """
+    if channel_type not in CHANNEL_CONFIGS:
+        raise click.ClickException(f"Unknown channel type: {channel_type}")
+
+    config = CHANNEL_CONFIGS[channel_type]
+
+    # Handle LR (no number required)
+    if not config.requires_num:
+        return getattr(ctx.mixer, config.mixer_attr)
+
+    # Number is required for all other types
+    if num is None:
+        raise click.ClickException(f"{config.display_name} number is required")
+
+    # Get the collection and validate range
+    collection = getattr(ctx.mixer, config.mixer_attr)
+    if not 1 <= num <= len(collection):
+        raise click.ClickException(
+            f"{config.display_name} {num} out of range (1-{len(collection)})"
+        )
+
+    return collection[num - 1]
+
+
 @click.command("ch")
 @click.argument("channel_spec")
 @click.argument("args", nargs=-1)
@@ -187,45 +236,7 @@ def rtn_cmd(ctx, rtn_spec, args):
 
 def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple) -> None:
     """Generic channel control logic."""
-    if channel_type != "lr" and num is None:
-        raise click.ClickException("Channel number is required")
-    if channel_type == "lr":
-        obj = ctx.mixer.lr
-    elif channel_type == "strip":
-        assert num is not None
-        if not 1 <= num <= len(ctx.mixer.strip):
-            raise click.ClickException(
-                f"Channel {num} out of range (1-{len(ctx.mixer.strip)})"
-            )
-        obj = ctx.mixer.strip[num - 1]
-    elif channel_type == "bus":
-        assert num is not None
-        if not 1 <= num <= len(ctx.mixer.bus):
-            raise click.ClickException(
-                f"Bus {num} out of range (1-{len(ctx.mixer.bus)})"
-            )
-        obj = ctx.mixer.bus[num - 1]
-    elif channel_type == "dca":
-        assert num is not None
-        if not 1 <= num <= len(ctx.mixer.dca):
-            raise click.ClickException(
-                f"DCA {num} out of range (1-{len(ctx.mixer.dca)})"
-            )
-        obj = ctx.mixer.dca[num - 1]
-    elif channel_type == "fx":
-        assert num is not None
-        if not 1 <= num <= len(ctx.mixer.fx):
-            raise click.ClickException(f"FX {num} out of range (1-{len(ctx.mixer.fx)})")
-        obj = ctx.mixer.fx[num - 1]
-    elif channel_type == "fxreturn":
-        assert num is not None
-        if not 1 <= num <= len(ctx.mixer.fxreturn):
-            raise click.ClickException(
-                f"FX Return {num} out of range (1-{len(ctx.mixer.fxreturn)})"
-            )
-        obj = ctx.mixer.fxreturn[num - 1]
-    else:
-        raise click.ClickException(f"Unknown channel type: {channel_type}")
+    obj = _resolve_channel_object(ctx, channel_type, num)
 
     if not args:
         data = _get_channel_props(obj, channel_type)
