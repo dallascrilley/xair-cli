@@ -26,11 +26,12 @@ from xair.context import pass_context
 # Import commands
 from xair.commands.channel import bus_cmd, channel_cmd, dca_cmd, fx_cmd, lr_cmd, rtn_cmd
 from xair.commands.scene import scene
-from xair.commands.system import discover, info, meters_cmd, status
+from xair.commands.system import discover, health, info, meters_cmd, status
 from xair.commands.batch import batch_cmd
 from xair.commands.raw import raw_cmd
 from xair.commands.config_cmd import config
 from xair.commands.completion import completion_cmd
+from xair.commands.docs_cmd import docs
 
 
 @click.group()
@@ -62,7 +63,7 @@ from xair.commands.completion import completion_cmd
 @click.option(
     "--config", "config_path", type=click.Path(exists=True), help="Config file path"
 )
-@click.version_option(version="2.4.1", prog_name="xair")
+@click.version_option(version="2.4.3", prog_name="xair")
 @pass_context
 def cli(
     ctx,
@@ -95,6 +96,7 @@ def cli(
 # Register commands
 cli.add_command(info)
 cli.add_command(discover)
+cli.add_command(health)
 cli.add_command(status)
 cli.add_command(channel_cmd)
 cli.add_command(bus_cmd)
@@ -108,6 +110,7 @@ cli.add_command(meters_cmd)
 cli.add_command(batch_cmd)
 cli.add_command(config)
 cli.add_command(completion_cmd)
+cli.add_command(docs)
 
 
 def main():
