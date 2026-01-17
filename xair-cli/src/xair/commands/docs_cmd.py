@@ -42,11 +42,7 @@ DOC_TEMPLATES = {
         "pip install dc-xair-cli\n"
         "```\n"
     ),
-    "changelog": (
-        "# Changelog\n\n"
-        "## [Unreleased]\n\n"
-        "- Initial release\n"
-    ),
+    "changelog": ("# Changelog\n\n## [Unreleased]\n\n- Initial release\n"),
 }
 
 
@@ -101,7 +97,9 @@ def docs() -> None:
 @click.option("--force", is_flag=True, help="Overwrite existing files.")
 @click.option("--dry-run", is_flag=True, help="Show planned actions only.")
 @pass_context
-def docs_create(ctx, target: str, output: str | None, force: bool, dry_run: bool) -> None:
+def docs_create(
+    ctx, target: str, output: str | None, force: bool, dry_run: bool
+) -> None:
     """Generate documentation templates."""
     if output and target == "all":
         click.echo("Error: --output requires a single --target", err=True)
@@ -156,7 +154,9 @@ def docs_create(ctx, target: str, output: str | None, force: bool, dry_run: bool
 @click.option("--force", is_flag=True, help="Overwrite existing files.")
 @click.option("--dry-run", is_flag=True, help="Show planned actions only.")
 @pass_context
-def docs_update(ctx, target: str, output: str | None, force: bool, dry_run: bool) -> None:
+def docs_update(
+    ctx, target: str, output: str | None, force: bool, dry_run: bool
+) -> None:
     """Update documentation templates."""
     if output and target == "all":
         click.echo("Error: --output requires a single --target", err=True)
