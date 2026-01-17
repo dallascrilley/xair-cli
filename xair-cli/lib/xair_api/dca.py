@@ -3,6 +3,7 @@ from .base import IRemoteObject
 
 class IDCA(IRemoteObject):
     """Abstract Base Class for DCA groups"""
+
     pass
 
 

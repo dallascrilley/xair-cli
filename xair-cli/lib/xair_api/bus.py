@@ -5,6 +5,7 @@ from .shared import EQ, GEQ, Config, Dyn, Group, Insert, Mix
 
 class IBus(IRemoteObject):
     """Abstract Base Class for buses"""
+
     pass
 
 

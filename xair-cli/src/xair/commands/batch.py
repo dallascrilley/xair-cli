@@ -8,7 +8,19 @@ import click
 from xair.constants import EXIT_ERROR, ChannelType
 from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec
-from xair.commands.channel import _channel_control
+from xair.commands.channel import _channel_control, CHANNEL_CONFIGS
+
+
+# Dispatch table: maps batch command string -> ChannelType
+# Note: "ch" maps to STRIP, "rtn" maps to FXRETURN (CLI aliases)
+BATCH_CHANNEL_COMMANDS: dict[str, ChannelType] = {
+    "ch": ChannelType.STRIP,
+    "bus": ChannelType.BUS,
+    "lr": ChannelType.LR,
+    "dca": ChannelType.DCA,
+    "fx": ChannelType.FX,
+    "rtn": ChannelType.FXRETURN,
+}
 
 
 @click.command("batch")
@@ -66,42 +78,47 @@ def _execute_batch_line(ctx, args: list):
     cmd = args[0]
     cmd_args = args[1:]
 
-    if cmd == "ch" and len(cmd_args) >= 1:
-        channels = parse_channel_spec(cmd_args[0], len(ctx.mixer.strip))
-        for channel in channels:
-            _channel_control(ctx, ChannelType.STRIP, channel, tuple(cmd_args[1:]))
-    elif cmd == "bus" and len(cmd_args) >= 1:
-        buses = parse_channel_spec(cmd_args[0], len(ctx.mixer.bus))
-        for bus_num in buses:
-            _channel_control(ctx, ChannelType.BUS, bus_num, tuple(cmd_args[1:]))
-    elif cmd == "lr":
-        _channel_control(ctx, ChannelType.LR, None, tuple(cmd_args))
-    elif cmd == "dca" and len(cmd_args) >= 1:
-        dcas = parse_channel_spec(cmd_args[0], len(ctx.mixer.dca))
-        for dca_num in dcas:
-            _channel_control(ctx, ChannelType.DCA, dca_num, tuple(cmd_args[1:]))
-    elif cmd == "fx" and len(cmd_args) >= 1:
-        fxs = parse_channel_spec(cmd_args[0], len(ctx.mixer.fx))
-        for fx_num in fxs:
-            _channel_control(ctx, ChannelType.FX, fx_num, tuple(cmd_args[1:]))
-    elif cmd == "rtn" and len(cmd_args) >= 1:
-        rtns = parse_channel_spec(cmd_args[0], len(ctx.mixer.fxreturn))
-        for rtn_num in rtns:
-            _channel_control(ctx, ChannelType.FXRETURN, rtn_num, tuple(cmd_args[1:]))
-    elif cmd == "raw" and len(cmd_args) >= 1:
-        path = cmd_args[0]
-        value = cmd_args[1] if len(cmd_args) > 1 else None
-        if value:
-            try:
-                if "." in value:
-                    value = float(value)
-                else:
-                    value = int(value)
-            except ValueError:
-                pass
-            ctx.mixer.send(path, value)
+    # Handle channel commands via dispatch table
+    if cmd in BATCH_CHANNEL_COMMANDS:
+        channel_type = BATCH_CHANNEL_COMMANDS[cmd]
+        config = CHANNEL_CONFIGS[channel_type]
+
+        if config.requires_num:
+            # Commands like ch, bus, dca, fx, rtn need a channel specifier
+            if len(cmd_args) < 1:
+                raise click.ClickException(f"{cmd} requires a channel specifier")
+            collection = getattr(ctx.mixer, config.mixer_attr)
+            channels = parse_channel_spec(cmd_args[0], len(collection))
+            for ch_num in channels:
+                _channel_control(ctx, channel_type, ch_num, tuple(cmd_args[1:]))
         else:
-            result = ctx.mixer.query(path)
-            click.echo(f"{path} = {result}")
+            # LR command - no channel specifier needed
+            _channel_control(ctx, channel_type, None, tuple(cmd_args))
+        return
+
+    # Handle raw command (special case - direct OSC access)
+    if cmd == "raw" and len(cmd_args) >= 1:
+        _execute_raw_command(ctx, cmd_args)
+        return
+
+    raise click.ClickException(f"Unknown command: {cmd}")
+
+
+def _execute_raw_command(ctx, cmd_args: list):
+    """Execute a raw OSC command."""
+    path = cmd_args[0]
+    value = cmd_args[1] if len(cmd_args) > 1 else None
+
+    if value is not None:
+        # Try to convert value to appropriate type
+        try:
+            if "." in value:
+                value = float(value)
+            else:
+                value = int(value)
+        except ValueError:
+            pass  # Keep as string
+        ctx.mixer.send(path, value)
     else:
-        raise click.ClickException(f"Unknown command: {cmd}")
+        result = ctx.mixer.query(path)
+        click.echo(f"{path} = {result}")

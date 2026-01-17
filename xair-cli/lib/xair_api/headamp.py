@@ -4,6 +4,7 @@ from .base import IRemoteObject
 
 class IHeadAmp(IRemoteObject):
     """Abstract Base Class for headamps"""
+
     pass
 
 

@@ -5,6 +5,7 @@ from .shared import Config, Group, Mix
 
 class IFX(IRemoteObject):
     """Abstract Base Class for fxs"""
+
     pass
 
 
