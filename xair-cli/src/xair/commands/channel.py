@@ -5,6 +5,7 @@ from typing import Optional, Callable, Any
 
 import click
 
+from xair.constants import ChannelType
 from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec, parse_fader_value
 
@@ -25,18 +26,22 @@ class ChannelConfig:
     requires_num: bool = True  # Whether channel number is required (False for LR)
 
 
-# Dispatch table: maps channel_type string -> ChannelConfig
-CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
-    "strip": ChannelConfig(mixer_attr="strip", display_name="Channel"),
-    "bus": ChannelConfig(mixer_attr="bus", display_name="Bus"),
-    "lr": ChannelConfig(mixer_attr="lr", display_name="Main L/R", requires_num=False),
-    "dca": ChannelConfig(mixer_attr="dca", display_name="DCA"),
-    "fx": ChannelConfig(mixer_attr="fx", display_name="FX"),
-    "fxreturn": ChannelConfig(mixer_attr="fxreturn", display_name="FX Return"),
+# Dispatch table: maps ChannelType enum -> ChannelConfig
+CHANNEL_CONFIGS: dict[ChannelType, ChannelConfig] = {
+    ChannelType.STRIP: ChannelConfig(mixer_attr="strip", display_name="Channel"),
+    ChannelType.BUS: ChannelConfig(mixer_attr="bus", display_name="Bus"),
+    ChannelType.LR: ChannelConfig(
+        mixer_attr="lr", display_name="Main L/R", requires_num=False
+    ),
+    ChannelType.DCA: ChannelConfig(mixer_attr="dca", display_name="DCA"),
+    ChannelType.FX: ChannelConfig(mixer_attr="fx", display_name="FX"),
+    ChannelType.FXRETURN: ChannelConfig(
+        mixer_attr="fxreturn", display_name="FX Return"
+    ),
 }
 
 
-def _resolve_channel_object(ctx, channel_type: str, num: Optional[int]):
+def _resolve_channel_object(ctx, channel_type: ChannelType, num: Optional[int]):
     """Resolve channel type and number to mixer object using dispatch table.
 
     Returns the mixer object for the given channel type and number.
@@ -105,7 +110,7 @@ def channel_cmd(ctx, channel_spec, args):
     try:
         channels = parse_channel_spec(channel_spec, len(ctx.mixer.strip))
         for ch in channels:
-            _channel_control(ctx, "strip", ch, args)
+            _channel_control(ctx, ChannelType.STRIP, ch, args)
     except ValueError as e:
         raise click.ClickException(str(e))
 
@@ -144,7 +149,7 @@ def bus_cmd(ctx, bus_spec, args):
     try:
         buses = parse_channel_spec(bus_spec, len(ctx.mixer.bus))
         for bus_num in buses:
-            _channel_control(ctx, "bus", bus_num, args)
+            _channel_control(ctx, ChannelType.BUS, bus_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
 
@@ -161,7 +166,7 @@ def lr_cmd(ctx, args):
         xair lr fader -3          # Set main output to -3 dB
         xair lr mute on           # Mute main output
     """
-    _channel_control(ctx, "lr", None, args)
+    _channel_control(ctx, ChannelType.LR, None, args)
 
 
 @click.command("dca")
@@ -187,7 +192,7 @@ def dca_cmd(ctx, dca_spec, args):
     try:
         dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca))
         for dca_num in dcas:
-            _channel_control(ctx, "dca", dca_num, args)
+            _channel_control(ctx, ChannelType.DCA, dca_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
 
@@ -208,7 +213,7 @@ def fx_cmd(ctx, fx_spec, args):
     try:
         fxs = parse_channel_spec(fx_spec, len(ctx.mixer.fx))
         for fx_num in fxs:
-            _channel_control(ctx, "fx", fx_num, args)
+            _channel_control(ctx, ChannelType.FX, fx_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
 
@@ -229,12 +234,14 @@ def rtn_cmd(ctx, rtn_spec, args):
     try:
         rtns = parse_channel_spec(rtn_spec, len(ctx.mixer.fxreturn))
         for rtn_num in rtns:
-            _channel_control(ctx, "fxreturn", rtn_num, args)
+            _channel_control(ctx, ChannelType.FXRETURN, rtn_num, args)
     except ValueError as e:
         raise click.ClickException(str(e))
 
 
-def _channel_control(ctx, channel_type: str, num: Optional[int], args: tuple) -> None:
+def _channel_control(
+    ctx, channel_type: ChannelType, num: Optional[int], args: tuple
+) -> None:
     """Generic channel control logic."""
     obj = _resolve_channel_object(ctx, channel_type, num)
 
@@ -276,7 +283,12 @@ def _get_channel_props(obj, channel_type: str) -> dict[str, object]:
 
 
 def _access_property(
-    obj, prop: str, value: Optional[str], channel_type: str, num: Optional[int], ctx
+    obj,
+    prop: str,
+    value: Optional[str],
+    channel_type: ChannelType,
+    num: Optional[int],
+    ctx,
 ) -> Optional[dict[str, object]]:
     """Access a property on a channel object (get or set)."""
     prop_map: dict[str, PropSpec] = {
@@ -294,7 +306,7 @@ def _access_property(
     }
 
     # Handle gain and phantom via headamp
-    if prop == "gain" and channel_type == "strip":
+    if prop == "gain" and channel_type == ChannelType.STRIP:
         if num is None:
             raise click.ClickException("Channel number is required for gain")
         headamp = ctx.mixer.headamp[num - 1]
@@ -305,7 +317,7 @@ def _access_property(
             click.echo(f"gain = {value} dB")
         return None
 
-    if prop == "phantom" and channel_type == "strip":
+    if prop == "phantom" and channel_type == ChannelType.STRIP:
         if num is None:
             raise click.ClickException("Channel number is required for phantom")
         headamp = ctx.mixer.headamp[num - 1]

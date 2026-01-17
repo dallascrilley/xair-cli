@@ -5,7 +5,7 @@ import sys
 
 import click
 
-from xair.constants import EXIT_ERROR
+from xair.constants import EXIT_ERROR, ChannelType
 from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec
 from xair.commands.channel import _channel_control
@@ -69,25 +69,25 @@ def _execute_batch_line(ctx, args: list):
     if cmd == "ch" and len(cmd_args) >= 1:
         channels = parse_channel_spec(cmd_args[0], len(ctx.mixer.strip))
         for channel in channels:
-            _channel_control(ctx, "strip", channel, tuple(cmd_args[1:]))
+            _channel_control(ctx, ChannelType.STRIP, channel, tuple(cmd_args[1:]))
     elif cmd == "bus" and len(cmd_args) >= 1:
         buses = parse_channel_spec(cmd_args[0], len(ctx.mixer.bus))
         for bus_num in buses:
-            _channel_control(ctx, "bus", bus_num, tuple(cmd_args[1:]))
+            _channel_control(ctx, ChannelType.BUS, bus_num, tuple(cmd_args[1:]))
     elif cmd == "lr":
-        _channel_control(ctx, "lr", None, tuple(cmd_args))
+        _channel_control(ctx, ChannelType.LR, None, tuple(cmd_args))
     elif cmd == "dca" and len(cmd_args) >= 1:
         dcas = parse_channel_spec(cmd_args[0], len(ctx.mixer.dca))
         for dca_num in dcas:
-            _channel_control(ctx, "dca", dca_num, tuple(cmd_args[1:]))
+            _channel_control(ctx, ChannelType.DCA, dca_num, tuple(cmd_args[1:]))
     elif cmd == "fx" and len(cmd_args) >= 1:
         fxs = parse_channel_spec(cmd_args[0], len(ctx.mixer.fx))
         for fx_num in fxs:
-            _channel_control(ctx, "fx", fx_num, tuple(cmd_args[1:]))
+            _channel_control(ctx, ChannelType.FX, fx_num, tuple(cmd_args[1:]))
     elif cmd == "rtn" and len(cmd_args) >= 1:
         rtns = parse_channel_spec(cmd_args[0], len(ctx.mixer.fxreturn))
         for rtn_num in rtns:
-            _channel_control(ctx, "fxreturn", rtn_num, tuple(cmd_args[1:]))
+            _channel_control(ctx, ChannelType.FXRETURN, rtn_num, tuple(cmd_args[1:]))
     elif cmd == "raw" and len(cmd_args) >= 1:
         path = cmd_args[0]
         value = cmd_args[1] if len(cmd_args) > 1 else None
