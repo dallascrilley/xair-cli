@@ -6,7 +6,7 @@ import sys
 import click
 
 from xair.constants import EXIT_ERROR
-from xair.context import pass_context
+from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec
 from xair.commands.channel import _channel_control
 
@@ -22,6 +22,7 @@ from xair.commands.channel import _channel_control
 )
 @click.option("--continue-on-error", is_flag=True, help="Continue after errors")
 @pass_context
+@requires_connection
 def batch_cmd(ctx, input_file, continue_on_error):
     """Execute commands from file or stdin.
 
@@ -34,27 +35,23 @@ def batch_cmd(ctx, input_file, continue_on_error):
         xair batch -f soundcheck.txt
         xair batch --continue-on-error < commands.txt
     """
-    ctx.connect()
-    try:
-        for line_num, line in enumerate(input_file, 1):
-            line = line.strip()
+    for line_num, line in enumerate(input_file, 1):
+        line = line.strip()
 
-            if not line or line.startswith("#"):
+        if not line or line.startswith("#"):
+            continue
+
+        try:
+            args = shlex.split(line)
+            if not args:
                 continue
 
-            try:
-                args = shlex.split(line)
-                if not args:
-                    continue
+            _execute_batch_line(ctx, args)
 
-                _execute_batch_line(ctx, args)
-
-            except Exception as e:
-                click.echo(f"Line {line_num}: {e}", err=True)
-                if not continue_on_error:
-                    sys.exit(EXIT_ERROR)
-    finally:
-        ctx.disconnect()
+        except Exception as e:
+            click.echo(f"Line {line_num}: {e}", err=True)
+            if not continue_on_error:
+                sys.exit(EXIT_ERROR)
 
 
 def _execute_batch_line(ctx, args: list):
