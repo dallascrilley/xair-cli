@@ -477,3 +477,9 @@ Priority test cases:
 3. Relative fader with negative current value
 4. Batch command with errors
 5. Discovery timeout behavior
+
+---
+
+## Temporary Typecheck Scope
+
+- mypy excludes `xair-cli/lib/xair_api/` and a few CLI modules with known type gaps; scope will be tightened later.
