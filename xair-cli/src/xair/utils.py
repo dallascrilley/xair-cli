@@ -1,6 +1,7 @@
 """Shared utilities for CLI commands."""
 
 from difflib import get_close_matches
+from typing import Optional
 
 
 def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
@@ -25,7 +26,7 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
     if spec.lower() == "all":
         return list(range(1, max_channel + 1))
 
-    channels = []
+    channels: list[int] = []
     for part in spec.split(","):
         part = part.strip()
         if "-" in part:
@@ -75,7 +76,7 @@ def level_bar(db: float, width: int = 10) -> str:
     return "\u2588" * filled + "\u2591" * (width - filled)
 
 
-def parse_bool_value(value: str, current: bool = None) -> bool:
+def parse_bool_value(value: str, current: Optional[bool] = None) -> bool:
     """Parse boolean value with toggle support.
 
     Args:
@@ -97,7 +98,9 @@ def parse_bool_value(value: str, current: bool = None) -> bool:
     raise ValueError(f"Invalid boolean value: {value}")
 
 
-def parse_fader_value(value: str, current: float = None) -> tuple[float, bool]:
+def parse_fader_value(
+    value: str, current: Optional[float] = None
+) -> tuple[float, bool]:
     """Parse fader value with relative adjustment support.
 
     Args:

@@ -1,6 +1,6 @@
 import abc
 import logging
-from typing import Optional
+from typing import Optional, Any, Sequence
 
 from .meta import mute_prop
 from .shared import EQ, GEQ, Config, Dyn, Insert, Mix
@@ -17,15 +17,16 @@ class ILR(abc.ABC):
             self.index = index + 1
         self.logger = logger.getChild(self.__class__.__name__)
 
-    def getter(self, param: str):
+    def getter(self, param: str) -> Sequence[Any]:
         return self._remote.query(f'{self.address}/{param}')
 
-    def setter(self, param: str, val: int):
+    def setter(self, param: str, val: object) -> None:
         self._remote.send(f'{self.address}/{param}', val)
 
+    @property
     @abc.abstractmethod
-    def address(self):
-        pass
+    def address(self) -> str:
+        raise NotImplementedError
 
 
 class LR(ILR):
