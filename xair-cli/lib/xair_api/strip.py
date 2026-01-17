@@ -1,31 +1,11 @@
-import abc
-import logging
-from typing import Any, Sequence
-
+from .base import IRemoteObject
 from .meta import mute_prop
 from .shared import EQ, Automix, Config, Dyn, Gate, Group, Insert, Mix, Preamp, Send
 
-logger = logging.getLogger(__name__)
 
-
-class IStrip(abc.ABC):
+class IStrip(IRemoteObject):
     """Abstract Base Class for strips"""
-
-    def __init__(self, remote, index: int):
-        self._remote = remote
-        self.index = index + 1
-        self.logger = logger.getChild(self.__class__.__name__)
-
-    def getter(self, param: str) -> Sequence[Any]:
-        return self._remote.query(f'{self.address}/{param}')
-
-    def setter(self, param: str, val: object) -> None:
-        self._remote.send(f'{self.address}/{param}', val)
-
-    @property
-    @abc.abstractmethod
-    def address(self) -> str:
-        raise NotImplementedError
+    pass
 
 
 class Strip(IStrip):

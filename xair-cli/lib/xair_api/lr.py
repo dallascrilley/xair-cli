@@ -1,32 +1,11 @@
-import abc
-import logging
-from typing import Optional, Any, Sequence
-
+from .base import IRemoteObject
 from .meta import mute_prop
 from .shared import EQ, GEQ, Config, Dyn, Insert, Mix
 
-logger = logging.getLogger(__name__)
 
-
-class ILR(abc.ABC):
+class ILR(IRemoteObject):
     """Abstract Base Class for lr"""
-
-    def __init__(self, remote, index: Optional[int] = None):
-        self._remote = remote
-        if index is not None:
-            self.index = index + 1
-        self.logger = logger.getChild(self.__class__.__name__)
-
-    def getter(self, param: str) -> Sequence[Any]:
-        return self._remote.query(f'{self.address}/{param}')
-
-    def setter(self, param: str, val: object) -> None:
-        self._remote.send(f'{self.address}/{param}', val)
-
-    @property
-    @abc.abstractmethod
-    def address(self) -> str:
-        raise NotImplementedError
+    pass
 
 
 class LR(ILR):
