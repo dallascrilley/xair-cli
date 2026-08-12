@@ -43,12 +43,33 @@ def _stdout_documents(args):
         ["scene", "load", "1", "--force"],
         ["scene", "save", "2"],
         ["info"],
+        ["status"],
+        ["meters"],
+        ["config", "show"],
+        ["dca", "1"],
+        ["fx", "1", "type", "5"],
     ],
 )
 def test_stdout_is_json(args):
     """Every stdout line parses as JSON — no stray human text."""
     docs = _stdout_documents(args)
     assert docs, f"{args} produced no stdout document"
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["ch 1 fader -6", "ch 1 mute on", "raw /ch/01/mix/on 1", "raw /ch/01/mix/on"],
+)
+def test_batch_stdout_is_json(line):
+    """Batch used to echo raw text for `raw`, and nothing at all for a set."""
+    result = CliRunner().invoke(
+        cli, ["--json", "--dry-run", "batch"], input=line + "\n"
+    )
+    assert result.exit_code == 0, result.output
+    lines = [ln for ln in result.stdout.splitlines() if ln.strip()]
+    assert lines, f"batch produced no stdout for: {line}"
+    for ln in lines:
+        json.loads(ln)
 
 
 def test_one_document_per_target():

@@ -60,8 +60,28 @@ def test_missing_config_is_still_an_error_for_other_commands(tmp_path):
     """A typo'd --config must not be silently ignored."""
     missing = tmp_path / "typo.toml"
     result = CliRunner().invoke(cli, ["--config", str(missing), "info"])
-    assert result.exit_code == 2
+    assert result.exit_code == 4
     assert "Config file not found" in result.output
+
+
+def test_missing_config_uses_one_exit_code_everywhere(tmp_path):
+    """`config show` and other commands must agree on the failure contract."""
+    missing = tmp_path / "typo.toml"
+    codes = {
+        cmd[0]: CliRunner().invoke(cli, ["--config", str(missing), *cmd]).exit_code
+        for cmd in (["info"], ["ch", "1", "fader"], ["config", "show"])
+    }
+    assert set(codes.values()) == {4}, codes
+
+
+def test_missing_config_reports_json_when_asked(tmp_path):
+    """The failure must render in the requested output mode."""
+    missing = tmp_path / "typo.toml"
+    result = CliRunner().invoke(cli, ["--json", "--config", str(missing), "info"])
+    assert result.exit_code == 4
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "error"
+    assert "Config file not found" in payload["error"]
 
 
 def test_config_show_reports_the_explicit_path(tmp_path):

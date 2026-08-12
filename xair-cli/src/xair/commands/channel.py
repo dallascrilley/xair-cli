@@ -69,16 +69,25 @@ def _resolve_channel_object(ctx, channel_type: ChannelType, num: Optional[int]):
 
     config = CHANNEL_CONFIGS[channel_type]
 
+    # Not every model exposes every section: an X32 has no `lr`, so this
+    # would otherwise be a raw AttributeError traceback.
+    target = getattr(ctx.mixer, config.mixer_attr, None)
+    if target is None:
+        raise click.ClickException(
+            f"{config.display_name} is not available on the {ctx.model}. "
+            "Use `xair raw` to address it directly."
+        )
+
     # Handle LR (no number required)
     if not config.requires_num:
-        return getattr(ctx.mixer, config.mixer_attr)
+        return target
 
     # Number is required for all other types
     if num is None:
         raise click.ClickException(f"{config.display_name} number is required")
 
     # Get the collection and validate range
-    collection = getattr(ctx.mixer, config.mixer_attr)
+    collection = target
     if not 1 <= num <= len(collection):
         raise click.ClickException(
             f"{config.display_name} {num} out of range (1-{len(collection)})"
@@ -297,23 +306,28 @@ def _channel_control(
 
 def _get_channel_props(obj, channel_type: str) -> dict[str, object]:
     """Get common properties for a channel."""
-    props = {}
+    props: dict[str, object] = {}
 
-    if hasattr(obj, "config"):
+    # Probe the class, never the instance: on a DCA these are properties that
+    # issue an OSC query, so `hasattr(obj, "on")` would read the mixer once
+    # just to decide whether to read it again.
+    cls = type(obj)
+
+    if hasattr(cls, "config"):
         props["name"] = obj.config.name
         props["color"] = obj.config.color
 
-    if hasattr(obj, "mix"):
+    if hasattr(cls, "mix"):
         props["fader"] = obj.mix.fader
         props["on"] = obj.mix.on
 
-    if hasattr(obj, "on"):
+    if hasattr(cls, "on"):
         props["on"] = obj.on
 
-    if hasattr(obj, "name"):
+    if hasattr(cls, "name"):
         props["name"] = obj.name
 
-    if hasattr(obj, "fader"):
+    if hasattr(cls, "fader"):
         props["fader"] = obj.fader
 
     return props
@@ -401,7 +415,13 @@ def _access_property(
     spec = prop_map[prop]
 
     if spec.subobj is None:
-        # Property lives on the object itself (e.g. FX type).
+        # Property lives on the object itself (e.g. FX type). Confirm the
+        # class actually declares it: without this, `ch 1 type 5` would set a
+        # plain Python attribute and report success while sending nothing.
+        if not hasattr(type(obj), spec.attr):
+            raise click.ClickException(
+                f"Property '{prop}' not available for this channel type"
+            )
         subobj = obj
     elif hasattr(obj, spec.subobj):
         subobj = getattr(obj, spec.subobj)
@@ -453,8 +473,9 @@ def _set_bool_property(subobj, spec: PropSpec, prop: str, value: str) -> str:
     to the mixer.
     """
     inverted = prop == "mute"
+    value = value.strip()
     try:
-        if value.strip().lower() == "toggle":
+        if value.lower() == "toggle":
             # Only read when we have to: every read is an OSC round trip.
             stored = getattr(subobj, spec.attr)
             current = (not stored) if inverted else stored

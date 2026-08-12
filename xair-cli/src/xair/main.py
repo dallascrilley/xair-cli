@@ -20,7 +20,7 @@ from pathlib import Path
 import click
 
 from xair.config import load_config
-from xair.constants import EXIT_ERROR, EXIT_USAGE
+from xair.constants import EXIT_ERROR, EXIT_NOT_FOUND, EXIT_USAGE
 from xair.context import pass_context
 from xair.version import get_version
 
@@ -83,15 +83,20 @@ def cli(
     config_path,
 ):
     """Control Behringer XAir/Midas MR mixers from the command line."""
+    # Output mode first: a --config failure below must render in the mode the
+    # user asked for, with the same exit code every other command uses.
+    ctx.json_output = json_output
+    ctx.plain_output = plain_output
+    ctx.quiet = quiet
+
     # `--config` doubles as the target path for `xair config init`, so a
     # missing file is only an error for commands that need to read one.
     if config_path is not None and not config_path.exists():
         if click.get_current_context().invoked_subcommand != "config":
-            raise click.BadParameter(
-                f"Config file not found: {config_path}. "
-                "Create it with: xair --config "
-                f"{config_path} config init",
-                param_hint="'--config'",
+            ctx.fail(
+                f"Config file not found: {config_path}",
+                EXIT_NOT_FOUND,
+                hints=[f"Create it with: xair --config {config_path} config init"],
             )
 
     cfg = load_config(config_path)
@@ -100,9 +105,6 @@ def cli(
     ctx.config_path = config_path
     ctx.ip = ip or conn.get("ip")
     ctx.model = model or conn.get("model", "XR18")
-    ctx.json_output = json_output
-    ctx.plain_output = plain_output
-    ctx.quiet = quiet
     ctx.no_color = no_color
     ctx.verbose = verbose
     ctx.timeout = timeout

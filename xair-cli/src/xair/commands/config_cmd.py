@@ -1,5 +1,6 @@
 """Configuration management commands."""
 
+import json
 from pathlib import Path
 
 import click
@@ -33,24 +34,42 @@ def config_show(ctx):
                 EXIT_NOT_FOUND,
                 hints=[f"Create it with: xair --config {ctx.config_path} config init"],
             )
-        _show_file(ctx.config_path)
+        _show_file(ctx, ctx.config_path)
         return
 
     for path in CONFIG_PATHS:
         if path.exists():
-            _show_file(path)
+            _show_file(ctx, path)
             return
 
+    searched = [str(p) for p in CONFIG_PATHS]
+    if ctx.json_output:
+        click.echo(json.dumps({"status": "not_found", "searched": searched}))
+        return
+    if ctx.plain_output:
+        click.echo("status=not_found")
+        for path in searched:
+            click.echo(f"searched={path}")
+        return
+
     click.echo("No config file found. Searched:")
-    for path in CONFIG_PATHS:
+    for path in searched:
         click.echo(f"  {path}")
     click.echo("\nCreate config: xair config init")
 
 
-def _show_file(path: Path) -> None:
+def _show_file(ctx, path: Path) -> None:
+    """Render a config file in the active output mode."""
+    content = path.read_text()
+    if ctx.json_output:
+        click.echo(json.dumps({"path": str(path), "content": content}))
+        return
+    if ctx.plain_output:
+        click.echo(f"path={path}")
+        return
     click.echo(f"Config loaded from: {path}")
     click.echo("-" * 40)
-    click.echo(path.read_text())
+    click.echo(content)
 
 
 @config.command("init")

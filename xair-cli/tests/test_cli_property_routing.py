@@ -70,6 +70,53 @@ def test_strip_still_routes_to_its_subobjects(prop, address):
     assert sends == [f"{address} 1"]
 
 
+@pytest.mark.parametrize("channel", ["ch", "bus", "lr", "dca", "rtn"])
+def test_type_is_rejected_where_it_does_not_exist(channel):
+    """`type` has no subobject, so it used to bypass the existence check and
+    set a plain Python attribute while reporting success."""
+    args = [channel, "type", "5"] if channel == "lr" else [channel, "1", "type", "5"]
+    result, sends = _osc(args)
+    assert result.exit_code != 0
+    assert "Property 'type' not available" in result.output
+    assert sends == []
+
+
+@pytest.mark.parametrize("channel", ["ch", "bus", "lr", "dca", "rtn"])
+def test_reading_type_does_not_traceback(channel):
+    """The read path raised an uncaught AttributeError."""
+    args = [channel, "type"] if channel == "lr" else [channel, "1", "type"]
+    result, _ = _osc(args)
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert "Property 'type' not available" in result.output
+
+
+def test_fx_type_still_works():
+    result, sends = _osc(["fx", "1", "type", "5"])
+    assert result.exit_code == 0, result.output
+    assert sends == ["/fx/1/type 5"]
+
+
+def test_section_missing_on_a_model_errors_cleanly():
+    """An X32 has no `lr`; that used to be a raw AttributeError traceback."""
+    result = CliRunner().invoke(
+        cli, ["--model", "X32", "--dry-run", "--quiet", "lr", "mute", "on"]
+    )
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+    assert "Main L/R is not available on the X32" in result.output
+
+
+def test_reading_all_props_does_not_double_query():
+    """`_get_channel_props` probed with hasattr, which reads over OSC on DCA."""
+    result = CliRunner().invoke(cli, ["--dry-run", "--quiet", "dca", "1"])
+    assert result.exit_code == 0, result.output
+    queries = [
+        line for line in result.output.splitlines() if "would query /dca/" in line
+    ]
+    assert len(queries) == len(set(queries)), queries
+
+
 class TestBooleanValues:
     """`on|off|toggle` must mean what the help says."""
 

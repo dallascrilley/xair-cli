@@ -119,6 +119,11 @@ def _execute_raw_command(ctx, cmd_args: list):
         except ValueError:
             pass  # Keep as string
         ctx.mixer.send(path, value)
+        verb = "Would send" if ctx.dry_run else "Sent"
+        ctx.changed(
+            {"path": path, "value": value, "dry_run": ctx.dry_run},
+            f"{verb}: {path} {value}",
+        )
     else:
-        result = ctx.mixer.query(path)
-        click.echo(f"{path} = {result}")
+        result = list(ctx.mixer.query(path))
+        ctx.output({"path": path, "value": result}, f"{path} = {result}")

@@ -215,11 +215,31 @@ def meters_cmd(ctx, watch):
 
 
 def _show_meters(ctx):
-    """Display current meter levels."""
+    """Display current meter levels in the active output mode."""
+    channels = []
     for i, strip in enumerate(ctx.mixer.strip):
-        name = strip.config.name or f"Ch {i + 1}"
-        fader = strip.mix.fader
-        muted = not strip.mix.on
-        mute_str = " M" if muted else "  "
-        bar = level_bar(fader, 20)
-        click.echo(f"{i + 1:2d} {name[:8]:8s} {bar} {fader:+6.1f}{mute_str}")
+        channels.append(
+            {
+                "channel": i + 1,
+                "name": strip.config.name or f"Ch {i + 1}",
+                "fader": strip.mix.fader,
+                "muted": not strip.mix.on,
+            }
+        )
+
+    if ctx.json_output:
+        click.echo(json.dumps({"channels": channels}))
+        return
+
+    for ch in channels:
+        if ctx.plain_output:
+            prefix = f"ch{ch['channel']}"
+            click.echo(f"{prefix}.name={ch['name']}")
+            click.echo(f"{prefix}.fader={ch['fader']}")
+            click.echo(f"{prefix}.muted={ch['muted']}")
+            continue
+        mute_str = " M" if ch["muted"] else "  "
+        bar = level_bar(ch["fader"], 20)
+        click.echo(
+            f"{ch['channel']:2d} {ch['name'][:8]:8s} {bar} {ch['fader']:+6.1f}{mute_str}"
+        )
