@@ -10,10 +10,12 @@ suite cannot see.
 """
 
 import json
+import socket
 
 import pytest
 from click.testing import CliRunner
 
+from xair.discover import DISCOVERY_PORT
 from xair.dryrun import DryRunTransport, build_dry_run_mixer, sent_messages
 from xair.main import cli
 
@@ -159,3 +161,56 @@ class TestDryRunMixer:
         before = xair_transport.OSCClientServer
         build_dry_run_mixer("XR18", "10.0.0.1", echo=lambda line: None)
         assert xair_transport.OSCClientServer is before
+
+
+class TestDryRunDiscover:
+    """`--dry-run` promises "no network" -- discover has to honour it too.
+
+    `xair --dry-run discover` used to call discover_mixers unconditionally,
+    putting a real 12-byte /xinfo UDP broadcast on the wire and then exiting
+    non-zero with "No mixers found".
+    """
+
+    def test_no_udp_packet_leaves_the_process(self, monkeypatch):
+        """Socket-level proof: nothing is sent under --dry-run."""
+        sent: list[tuple[bytes, object]] = []
+
+        def spy(self, data, address):  # noqa: ANN001
+            sent.append((data, address))
+            return len(data)
+
+        monkeypatch.setattr(socket.socket, "sendto", spy)
+
+        result = _invoke(["discover"])
+
+        assert result.exit_code == 0, result.output
+        assert sent == [], f"--dry-run discover sent UDP traffic: {sent}"
+        assert "DRY RUN" in result.output
+        assert str(DISCOVERY_PORT) in result.output
+
+    def test_discovery_is_not_attempted_at_all(self, monkeypatch):
+        """The guard short-circuits before discover_mixers is reached."""
+        calls: list[float] = []
+        monkeypatch.setattr(
+            "xair.commands.system.discover_mixers",
+            lambda timeout: calls.append(timeout) or [],
+        )
+
+        assert _invoke(["discover"]).exit_code == 0
+        assert calls == []
+
+    def test_guard_is_scoped_to_dry_run(self, monkeypatch):
+        """Without --dry-run, discover still runs discovery."""
+        calls: list[float] = []
+        monkeypatch.setattr(
+            "xair.commands.system.discover_mixers",
+            lambda timeout: (
+                calls.append(timeout)
+                or [{"ip": "10.0.0.1", "model": "XR18", "name": "Mixer"}]
+            ),
+        )
+
+        result = CliRunner().invoke(cli, ["discover"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        assert calls == [3.0]

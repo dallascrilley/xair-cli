@@ -289,11 +289,14 @@ def _channel_control(
     # than silently ignoring it.
     if len(args) > 2:
         extra = " ".join(args[2:])
-        hint = (
-            " Global flags go before the command: xair --json ch 1 fader"
-            if any(a.startswith("-") for a in args[2:])
-            else ""
-        )
+        flag = next((a for a in args[2:] if a.startswith("-")), None)
+        hint = ""
+        if flag is not None:
+            # Name the flag the user actually typed and the subcommand they
+            # actually ran; a hardcoded example is wrong for every other case.
+            click_ctx = click.get_current_context(silent=True)
+            command = click_ctx.info_name if click_ctx is not None else "ch"
+            hint = f" Global flags go before the command: xair {flag} {command} ..."
         raise click.ClickException(f"Unexpected extra arguments: {extra}.{hint}")
 
     prop = args[0]

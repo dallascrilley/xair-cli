@@ -123,6 +123,52 @@ def test_extra_positional_arguments_are_rejected(mixer):
     assert "Unexpected extra arguments: extra" in result.output
 
 
+def test_channel_hint_names_the_flag_and_command_actually_used(mixer):
+    """The hint must describe what the user typed, not a hardcoded example."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "bus", "1", "mute", "on", "--plain"]
+    )
+    assert result.exit_code != 0
+    assert "Global flags go before the command: xair --plain bus" in result.output
+
+
+def test_raw_rejects_misplaced_global_flag(mixer):
+    """`raw --json <path>` must error, not swallow --json as the OSC path.
+
+    ignore_unknown_options let the flag become PATH and the real path become
+    VALUE, so `xair --dry-run raw --json /ch/01/mix/on` exited 0 and previewed
+    sending to the address "--json".
+    """
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "raw", "--json", "/ch/01/mix/on"]
+    )
+    assert result.exit_code != 0
+    assert "--json" in result.output
+    assert "Global flags go before the command" in result.output
+    mixer.send.assert_not_called()
+
+
+def test_raw_error_names_the_bad_flag_not_the_trailing_value(mixer):
+    """`raw --typo <path> <value>` must blame --typo, not the extra argument."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "raw", "--typo", "/ch/01/mix/on", "1"]
+    )
+    assert result.exit_code != 0
+    assert "--typo" in result.output
+    assert "unexpected extra argument" not in result.output.lower()
+    mixer.send.assert_not_called()
+
+
+def test_raw_rejects_surplus_arguments(mixer):
+    """raw takes one path and at most one value; extras are an error."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "raw", "/ch/01/mix/on", "1", "2"]
+    )
+    assert result.exit_code != 0
+    assert "Unexpected extra arguments: 2" in result.output
+    mixer.send.assert_not_called()
+
+
 def test_help_still_works_with_pass_through_options(mixer):
     """Passing unknown options through must not break --help."""
     result = CliRunner().invoke(cli, ["ch", "--help"])

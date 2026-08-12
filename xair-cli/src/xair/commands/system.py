@@ -7,7 +7,7 @@ import click
 
 from xair.constants import EXIT_NOT_FOUND, EXIT_USAGE
 from xair.context import pass_context, requires_connection
-from xair.discover import discover_mixers
+from xair.discover import DISCOVERY_PORT, discover_mixers
 from xair.utils import level_bar
 
 
@@ -39,6 +39,19 @@ def discover(ctx, timeout):
         xair discover              # Find mixers (3 second timeout)
         xair discover --timeout 5  # Wait longer for responses
     """
+    # --dry-run promises no network traffic, and discovery is network traffic:
+    # without this guard the command still put a UDP broadcast on the wire.
+    if ctx.dry_run:
+        ctx.output(
+            {
+                "status": "dry-run",
+                "port": DISCOVERY_PORT,
+                "timeout": timeout,
+            },
+            f"DRY RUN: would broadcast discovery on port {DISCOVERY_PORT}",
+        )
+        return
+
     mixers = discover_mixers(timeout=timeout)
 
     if not mixers:

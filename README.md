@@ -186,6 +186,14 @@ Dry-run mode: nothing is sent to XR18 (no IP configured)
 fader = -6.0 dB
 ```
 
+Commands that would otherwise reach the network are previewed too, so
+`--dry-run` never puts a packet on the wire:
+
+```console
+$ xair --dry-run discover
+DRY RUN: would broadcast discovery on port 10024
+```
+
 Preview lines go to stderr, so stdout carries only the command's own output:
 under `--json` that is one JSON document per affected target, in dry-run and
 live alike.
