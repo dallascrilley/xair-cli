@@ -39,9 +39,18 @@ def scene_load(ctx, scene_num, force):
     try:
         ctx.mixer.send("/-snap/load", scene_num - 1)
         if ctx.json_output:
-            click.echo(json.dumps({"action": "load", "scene": scene_num}))
+            click.echo(
+                json.dumps(
+                    {
+                        "action": "load",
+                        "scene": scene_num,
+                        "dry_run": ctx.dry_run,
+                    }
+                )
+            )
         elif not ctx.quiet:
-            click.echo(f"Loaded scene {scene_num}")
+            verb = "Would load" if ctx.dry_run else "Loaded"
+            click.echo(f"{verb} scene {scene_num}")
     finally:
         ctx.disconnect()
 
@@ -64,15 +73,20 @@ def scene_save(ctx, scene_num, name):
 
     ctx.mixer.send("/-snap/save", scene_num - 1)
     if ctx.json_output:
-        data = {"action": "save", "scene": scene_num}
+        data: dict[str, object] = {
+            "action": "save",
+            "scene": scene_num,
+            "dry_run": ctx.dry_run,
+        }
         if name:
             data["name"] = name
         click.echo(json.dumps(data))
     elif not ctx.quiet:
+        verb = "Would save to" if ctx.dry_run else "Saved to"
         if name:
-            click.echo(f'Saved to scene {scene_num} "{name}"')
+            click.echo(f'{verb} scene {scene_num} "{name}"')
         else:
-            click.echo(f"Saved to scene {scene_num}")
+            click.echo(f"{verb} scene {scene_num}")
 
 
 @scene.command("show")

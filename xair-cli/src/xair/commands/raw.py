@@ -4,10 +4,11 @@ import json
 
 import click
 
+from xair.commands.channel import VALUE_ARGS
 from xair.context import pass_context, requires_connection
 
 
-@click.command("raw")
+@click.command("raw", context_settings=VALUE_ARGS)
 @click.argument("path")
 @click.argument("value", required=False)
 @pass_context
@@ -37,4 +38,5 @@ def raw_cmd(ctx, path, value):
 
         ctx.mixer.send(path, parsed_value)
         if not ctx.quiet:
-            click.echo(f"Sent: {path} {parsed_value}")
+            verb = "Would send" if ctx.dry_run else "Sent"
+            click.echo(f"{verb}: {path} {parsed_value}")

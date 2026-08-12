@@ -3,7 +3,8 @@
 import json
 import sys
 from functools import wraps
-from typing import Optional, TYPE_CHECKING
+from pathlib import Path
+from typing import NoReturn, Optional, Sequence, TYPE_CHECKING
 
 import click
 
@@ -11,6 +12,7 @@ import xair_api
 from xair_api.errors import XAirRemoteConnectionTimeoutError, XAirRemoteError
 
 from xair.constants import EXIT_CONNECTION, EXIT_TIMEOUT, EXIT_USAGE
+from xair.dryrun import build_dry_run_mixer
 
 
 if TYPE_CHECKING:
@@ -53,27 +55,33 @@ class Context:
         self.verbose: bool = False
         self.timeout: float = 5.0
         self.dry_run: bool = False
+        self.config_path: Optional[Path] = None
         self.mixer: Optional["XAirRemote"] = None
 
     def connect(self) -> None:
-        """Connect to the mixer."""
+        """Connect to the mixer, or build a preview mixer in dry-run mode."""
         if self.dry_run:
-            if self.verbose:
-                click.echo("Dry-run mode: skipping connection", err=True)
+            if not self.quiet:
+                target = f" @ {self.ip}" if self.ip else " (no IP configured)"
+                click.echo(
+                    f"Dry-run mode: nothing is sent to {self.model}{target}",
+                    err=True,
+                )
+            # A dry-run mixer is a real object graph over a recording
+            # transport, so commands can preview without a live mixer.
+            self.mixer = build_dry_run_mixer(self.model, self.ip)
             return
 
         if not self.ip:
-            click.echo(
-                "Error: No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
-                err=True,
+            self.fail(
+                "No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
+                EXIT_USAGE,
+                hints=[
+                    "xair discover              # Find mixers on network",
+                    "xair config init           # Create config file",
+                    "xair --ip 192.168.1.50 info  # Specify IP directly",
+                ],
             )
-            click.echo("\nTry one of:", err=True)
-            click.echo(
-                "  xair discover              # Find mixers on network", err=True
-            )
-            click.echo("  xair config init           # Create config file", err=True)
-            click.echo("  xair --ip 192.168.1.50 info  # Specify IP directly", err=True)
-            sys.exit(EXIT_USAGE)
 
         try:
             # Show progress message before blocking network call
@@ -86,19 +94,51 @@ class Context:
             if self.verbose:
                 click.echo("✓ Connected", err=True)
         except XAirRemoteConnectionTimeoutError as e:
-            click.echo(f"Error: Connection timeout: {e.ip}:{e.port}", err=True)
-            click.echo("\nIs the mixer on and connected to the network?", err=True)
-            click.echo("Try: xair discover --timeout 10", err=True)
-            sys.exit(EXIT_TIMEOUT)
+            self.fail(
+                f"Connection timeout: {e.ip}:{e.port}",
+                EXIT_TIMEOUT,
+                hints=[
+                    "Is the mixer on and connected to the network?",
+                    "Try: xair discover --timeout 10",
+                ],
+            )
         except XAirRemoteError as e:
-            click.echo(f"Error: Connection failed: {e}", err=True)
-            click.echo("\nCheck mixer IP and network connection.", err=True)
-            sys.exit(EXIT_CONNECTION)
+            self.fail(
+                f"Connection failed: {e}",
+                EXIT_CONNECTION,
+                hints=["Check mixer IP and network connection."],
+            )
 
     def disconnect(self) -> None:
         """Disconnect from the mixer."""
         if self.mixer:
             self.mixer.__exit__(None, None, None)
+
+    def fail(
+        self,
+        message: str,
+        exit_code: int,
+        hints: Optional[Sequence[str]] = None,
+    ) -> NoReturn:
+        """Report a fatal error and exit, honouring the active output mode.
+
+        In ``--json`` mode the error is a JSON object on stdout so a script
+        gets one parseable document whether the command succeeded or not.
+        Human and plain modes keep the existing stderr text plus hints.
+        """
+        hint_list = list(hints or [])
+        if self.json_output:
+            payload: dict[str, object] = {"status": "error", "error": message}
+            if hint_list:
+                payload["hints"] = hint_list
+            click.echo(json.dumps(payload))
+        elif self.plain_output:
+            click.echo(f"status=error\nerror={message}", err=True)
+        else:
+            click.echo(f"Error: {message}", err=True)
+            for hint in hint_list:
+                click.echo(hint, err=True)
+        sys.exit(exit_code)
 
     def output(
         self, data: dict[str, object], human_format: Optional[str] = None

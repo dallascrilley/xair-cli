@@ -22,6 +22,7 @@ import click
 from xair.config import load_config
 from xair.constants import EXIT_ERROR, EXIT_USAGE
 from xair.context import pass_context
+from xair.version import get_version
 
 # Import commands
 from xair.commands.channel import bus_cmd, channel_cmd, dca_cmd, fx_cmd, lr_cmd, rtn_cmd
@@ -61,9 +62,12 @@ from xair.commands.docs_cmd import docs
 )
 @click.option("--dry-run", is_flag=True, help="Preview commands without sending")
 @click.option(
-    "--config", "config_path", type=click.Path(exists=True), help="Config file path"
+    "--config",
+    "config_path",
+    type=click.Path(path_type=Path),
+    help="Config file path (need not exist yet for 'xair config init')",
 )
-@click.version_option(version="2.4.3", prog_name="xair")
+@click.version_option(version=get_version(), prog_name="xair")
 @pass_context
 def cli(
     ctx,
@@ -79,9 +83,21 @@ def cli(
     config_path,
 ):
     """Control Behringer XAir/Midas MR mixers from the command line."""
-    cfg = load_config(Path(config_path) if config_path else None)
+    # `--config` doubles as the target path for `xair config init`, so a
+    # missing file is only an error for commands that need to read one.
+    if config_path is not None and not config_path.exists():
+        if click.get_current_context().invoked_subcommand != "config":
+            raise click.BadParameter(
+                f"Config file not found: {config_path}. "
+                "Create it with: xair --config "
+                f"{config_path} config init",
+                param_hint="'--config'",
+            )
+
+    cfg = load_config(config_path)
     conn = cfg.get("connection", {})
 
+    ctx.config_path = config_path
     ctx.ip = ip or conn.get("ip")
     ctx.model = model or conn.get("model", "XR18")
     ctx.json_output = json_output

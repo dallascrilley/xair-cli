@@ -1,0 +1,75 @@
+"""Regression tests for the global --config flag (D6a).
+
+`--config` used to be `click.Path(exists=True)`, so bootstrapping a new file
+with `xair --config ./new.toml config init` failed before the command ran.
+"""
+
+import json
+
+from click.testing import CliRunner
+
+from xair.main import cli
+
+
+def test_config_init_accepts_a_nonexistent_global_config_path(tmp_path):
+    """The global --config path is the target for `config init`."""
+    target = tmp_path / "nested" / "xair.toml"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--config",
+            str(target),
+            "config",
+            "init",
+            "--ip",
+            "10.0.0.1",
+            "--model",
+            "XR18",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert target.exists()
+    assert 'ip = "10.0.0.1"' in target.read_text()
+
+
+def test_explicit_path_option_still_wins(tmp_path):
+    """--path overrides the global --config target."""
+    global_path = tmp_path / "global.toml"
+    explicit = tmp_path / "explicit.toml"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--config",
+            str(global_path),
+            "config",
+            "init",
+            "--path",
+            str(explicit),
+            "--ip",
+            "10.0.0.2",
+            "--model",
+            "XR18",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert explicit.exists()
+    assert not global_path.exists()
+
+
+def test_missing_config_is_still_an_error_for_other_commands(tmp_path):
+    """A typo'd --config must not be silently ignored."""
+    missing = tmp_path / "typo.toml"
+    result = CliRunner().invoke(cli, ["--config", str(missing), "info"])
+    assert result.exit_code == 2
+    assert "Config file not found" in result.output
+
+
+def test_existing_config_is_loaded(tmp_path):
+    """A real config file still supplies the connection settings."""
+    cfg = tmp_path / "xair.toml"
+    cfg.write_text('[connection]\nip = "10.0.0.9"\nmodel = "XR18"\n')
+    result = CliRunner().invoke(
+        cli, ["--config", str(cfg), "--json", "--dry-run", "health"]
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["ip"] == "10.0.0.9"

@@ -27,7 +27,8 @@ the workspace; the package directory is the distribution.
 - `xair-cli/src/xair/` - CLI implementation (Click-based)
 - `xair-cli/lib/xair_api/` - Mixer API layer (vendored, see `NOTICE`)
 - `xair-cli/tests/` - Test suite
-- `setup.sh` - Installs the package; does the `cd xair-cli` for you
+- `setup.sh` - Creates/reuses a virtualenv and installs the package into it
+  (`./setup.sh --dev` adds the dev extras)
 - `docs/archive/` - Historical planning documents, not maintained
 
 Three constraints that are easy to trip over:
@@ -296,11 +297,16 @@ Use `--verbose` flag to see:
 - Configuration loaded
 - Other debug info
 
-Use `--dry-run` to preview commands without sending them.
+Use `--dry-run` to preview commands without sending them. It builds the real
+`xair_api` object graph over a recording transport (`src/xair/dryrun.py`), so
+the previewed OSC addresses are the real ones and no mixer or network is
+needed. Preview lines go to stderr; reads return placeholders.
 
 ## Known Limitations and Conventions
 
-- Relative fader adjustments use `--` prefix (not `-` due to Click parsing)
+- `-6` sets an absolute value; `--6` is a relative decrease and `+6` a relative
+  increase. Commands that take values pass unknown dash-leading tokens through
+  (`ignore_unknown_options`), so negative literals are not read as options.
 - Discovery timeout defaults to 3 seconds (raise it with `--timeout`)
 - Discovery uses UDP broadcast, so it does not cross subnets
 - Shell completions are static (not dynamic based on mixer state)

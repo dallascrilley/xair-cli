@@ -1,7 +1,6 @@
 """System commands (info, status, discover, meters, health)."""
 
 import json
-import sys
 import time
 
 import click
@@ -43,17 +42,15 @@ def discover(ctx, timeout):
     mixers = discover_mixers(timeout=timeout)
 
     if not mixers:
-        click.echo("No mixers found", err=True)
-        click.echo("\nTips:", err=True)
-        click.echo(
-            "  - Make sure the mixer is on and connected to the network", err=True
+        ctx.fail(
+            "No mixers found",
+            EXIT_NOT_FOUND,
+            hints=[
+                "Make sure the mixer is on and connected to the network",
+                "Try a longer timeout: xair discover --timeout 10",
+                "Specify IP directly if you know it: xair --ip 192.168.1.50 info",
+            ],
         )
-        click.echo("  - Try a longer timeout: xair discover --timeout 10", err=True)
-        click.echo(
-            "  - Specify IP directly if you know it: xair --ip 192.168.1.50 info",
-            err=True,
-        )
-        sys.exit(EXIT_NOT_FOUND)
 
     if ctx.json_output:
         click.echo(json.dumps({"mixers": mixers}))
@@ -113,20 +110,21 @@ def health(ctx, auto_discover, discover_timeout, details):
         capped_timeout = min(discover_timeout, ctx.timeout)
         mixers = discover_mixers(timeout=capped_timeout)
         if not mixers:
-            click.echo("No mixers found", err=True)
-            click.echo("Try: xair discover --timeout 10", err=True)
-            sys.exit(EXIT_NOT_FOUND)
+            ctx.fail(
+                "No mixers found",
+                EXIT_NOT_FOUND,
+                hints=["Try: xair discover --timeout 10"],
+            )
         discovered = mixers[0]
         ctx.ip = discovered.get("ip")
         ctx.model = discovered.get("model") or ctx.model
 
     if not ctx.ip:
-        click.echo(
-            "Error: No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
-            err=True,
+        ctx.fail(
+            "No mixer IP specified. Use --ip, XAIR_IP env var, or config file.",
+            EXIT_USAGE,
+            hints=["Use --auto-discover to find mixers automatically."],
         )
-        click.echo("Use --auto-discover to find mixers automatically.", err=True)
-        sys.exit(EXIT_USAGE)
 
     connect_start = time.monotonic()
     ctx.connect()

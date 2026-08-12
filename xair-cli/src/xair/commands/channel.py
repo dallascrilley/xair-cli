@@ -9,6 +9,12 @@ from xair.constants import ChannelType
 from xair.context import pass_context, requires_connection
 from xair.utils import parse_channel_spec, parse_fader_value
 
+# Mixer values are routinely negative (`fader -6`, `pan -50`, `send.1 -10`).
+# Click would otherwise read a leading dash as an option and fail with
+# "No such option: -6", so every command that takes free-form values passes
+# unknown dash-leading tokens through as arguments instead.
+VALUE_ARGS: dict[str, bool] = {"ignore_unknown_options": True}
+
 
 @dataclass(frozen=True)
 class PropSpec:
@@ -70,7 +76,7 @@ def _resolve_channel_object(ctx, channel_type: ChannelType, num: Optional[int]):
     return collection[num - 1]
 
 
-@click.command("ch")
+@click.command("ch", context_settings=VALUE_ARGS)
 @click.argument("channel_spec")
 @click.argument("args", nargs=-1)
 @pass_context
@@ -115,7 +121,7 @@ def channel_cmd(ctx, channel_spec, args):
         raise click.ClickException(str(e))
 
 
-@click.command("bus")
+@click.command("bus", context_settings=VALUE_ARGS)
 @click.argument("bus_spec")
 @click.argument("args", nargs=-1)
 @pass_context
@@ -154,7 +160,7 @@ def bus_cmd(ctx, bus_spec, args):
         raise click.ClickException(str(e))
 
 
-@click.command("lr")
+@click.command("lr", context_settings=VALUE_ARGS)
 @click.argument("args", nargs=-1)
 @pass_context
 @requires_connection
@@ -169,7 +175,7 @@ def lr_cmd(ctx, args):
     _channel_control(ctx, ChannelType.LR, None, args)
 
 
-@click.command("dca")
+@click.command("dca", context_settings=VALUE_ARGS)
 @click.argument("dca_spec")
 @click.argument("args", nargs=-1)
 @pass_context
@@ -184,10 +190,18 @@ def dca_cmd(ctx, dca_spec, args):
         all     All DCAs
 
     \b
+    PROPERTIES:
+        mute     on|off|toggle
+        name     DCA name (string)
+        color    DCA colour index
+
+    \b
     EXAMPLES:
         xair dca 1 mute off       # Unmute DCA 1
         xair dca all mute on      # Mute all DCAs
-        xair dca 1 fader 0        # Set DCA fader
+        xair dca 1 name "Drums"   # Rename DCA 1
+
+    DCA level is not exposed; use `xair raw` for it.
     """
     try:
         dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca))
@@ -197,7 +211,7 @@ def dca_cmd(ctx, dca_spec, args):
         raise click.ClickException(str(e))
 
 
-@click.command("fx")
+@click.command("fx", context_settings=VALUE_ARGS)
 @click.argument("fx_spec")
 @click.argument("args", nargs=-1)
 @pass_context
@@ -218,7 +232,7 @@ def fx_cmd(ctx, fx_spec, args):
         raise click.ClickException(str(e))
 
 
-@click.command("rtn")
+@click.command("rtn", context_settings=VALUE_ARGS)
 @click.argument("rtn_spec")
 @click.argument("args", nargs=-1)
 @pass_context
@@ -353,20 +367,22 @@ def _access_property(
 
     spec = prop_map[prop]
 
-    if spec.subobj:
-        if not hasattr(obj, spec.subobj):
-            raise click.ClickException(
-                f"Property '{prop}' not available for this channel type"
-            )
+    if spec.subobj and hasattr(obj, spec.subobj):
         subobj = getattr(obj, spec.subobj)
-    else:
+    elif hasattr(obj, spec.attr):
+        # DCA groups carry on/name/color directly instead of under .mix.
         subobj = obj
+    else:
+        raise click.ClickException(
+            f"Property '{prop}' not available for this channel type"
+        )
 
     if value is None:
         val = getattr(subobj, spec.attr)
         if prop == "mute":
             val = not val
-        unit = "dB" if prop in ("fader", "pan") else None
+        # pan is a -100..+100 position, not a level: it has no dB unit.
+        unit = "dB" if prop == "fader" else None
         result = {prop: val}
         if unit:
             result["unit"] = unit

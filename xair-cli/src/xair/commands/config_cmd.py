@@ -5,6 +5,9 @@ from pathlib import Path
 import click
 
 from xair.config import CONFIG_PATHS
+from xair.context import pass_context
+
+DEFAULT_CONFIG_PATH = Path("~/.config/xair/config.toml")
 
 
 @click.group()
@@ -46,8 +49,12 @@ def config_show():
     help="Mixer model",
 )
 @click.option("-f", "--force", is_flag=True, help="Overwrite existing file")
-def config_init(path, ip, model, force):
+@pass_context
+def config_init(ctx, path, ip, model, force):
     """Create a configuration file (interactive or with flags).
+
+    The target path is --path, else the global --config path, else
+    ~/.config/xair/config.toml.
 
     \b
     EXAMPLES:
@@ -55,6 +62,7 @@ def config_init(path, ip, model, force):
         xair config init --ip 192.168.1.50       # Specify IP only
         xair config init --ip 192.168.1.50 --model XR18  # Full config
         xair config init --path ./xair.toml      # Custom location
+        xair --config ./xair.toml config init    # Same, via the global flag
     """
     # Interactive mode: prompt for missing values
     if not ip:
@@ -72,11 +80,9 @@ ip = "{ip}"
 model = "{model}"
 """
 
-    # Determine path
-    if path:
-        config_path = Path(path).expanduser()
-    else:
-        config_path = Path("~/.config/xair/config.toml").expanduser()
+    # Determine path: --path wins, then the global --config, then the default.
+    target = path or ctx.config_path or DEFAULT_CONFIG_PATH
+    config_path = Path(target).expanduser()
 
     # Check if exists
     if config_path.exists() and not force:
