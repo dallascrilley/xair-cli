@@ -14,6 +14,11 @@ from click.testing import CliRunner
 from xair.main import cli
 
 
+#: Sentinel every writable name starts at, so a test can prove a rename that
+#: must not happen did not happen.
+ORIGINAL_NAME = "unchanged"
+
+
 def _mock_mixer():
     """Mixer whose reads answer with plain numbers, like real hardware."""
     mixer = MagicMock()
@@ -22,11 +27,15 @@ def _mock_mixer():
     for strip in mixer.strip:
         strip.mix.fader = 0.0
         strip.mix.pan = 0
+        strip.config.name = ORIGINAL_NAME
         strip.send = [MagicMock() for _ in range(6)]
         for send in strip.send:
             send.level = 0.0
     for bus in mixer.bus:
         bus.mix.fader = 0.0
+        bus.config.name = ORIGINAL_NAME
+    mixer.lr.mix.fader = 0.0
+    mixer.lr.config.name = ORIGINAL_NAME
     return mixer
 
 
@@ -110,7 +119,7 @@ def test_misplaced_global_flag_is_rejected_not_swallowed(mixer):
         cli, ["--ip", "10.0.0.1", "ch", "1", "mute", "on", "--json"]
     )
     assert result.exit_code != 0
-    assert "Unexpected extra arguments: --json" in result.output
+    assert "--json" in result.output
     assert "Global flags go before the command" in result.output
 
 
@@ -174,3 +183,139 @@ def test_help_still_works_with_pass_through_options(mixer):
     result = CliRunner().invoke(cli, ["ch", "--help"])
     assert result.exit_code == 0
     assert "CHANNEL can be" in result.output
+
+
+def _assert_clean_error(result):
+    """The CLI must fail with a handled error, never a traceback."""
+    assert result.exit_code != 0, result.output
+    # A ClickException is handled by Click and surfaces as SystemExit; a
+    # ValueError reaching here means the user saw a raw traceback.
+    assert not isinstance(result.exception, ValueError), (
+        f"leaked a traceback: {result.exception!r}"
+    )
+    assert "Traceback" not in result.output
+
+
+# --- A misplaced flag must never be accepted as a VALUE (round-4 F1) --------
+#
+# The arity check alone only guarded the surplus position, so a flag landing
+# in the value slot of a string property was written to the mixer: `ch 1 name
+# --json` sent /ch/01/config/name "--json", printed "name = --json" and exited
+# 0. Under --json that failure is machine-invisible.
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ch", "1", "name", "--json"],
+        ["bus", "1", "name", "--json"],
+        ["lr", "name", "--json"],
+        ["ch", "1", "name", "--plain"],
+        ["ch", "1", "mute", "--json"],
+        ["ch", "1", "fader", "--json"],
+    ],
+    ids=lambda a: " ".join(a),
+)
+def test_flag_in_value_position_is_rejected(mixer, argv):
+    """A dash-leading non-numeric token is a flag, not a value."""
+    result = CliRunner().invoke(cli, ["--ip", "10.0.0.1", *argv])
+    _assert_clean_error(result)
+    assert argv[-1] in result.output
+    assert "Global flags go before the command" in result.output
+
+
+def test_name_property_is_not_overwritten_by_a_misplaced_flag(mixer):
+    """`ch 1 name --json` must not rename the channel to "--json"."""
+    result = CliRunner().invoke(cli, ["--ip", "10.0.0.1", "ch", "1", "name", "--json"])
+    _assert_clean_error(result)
+    assert mixer.strip[0].config.name == ORIGINAL_NAME
+
+
+def test_ch_all_name_with_misplaced_flag_renames_nothing(mixer):
+    """The worst case: `ch all name --json` silently renamed every channel."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "ch", "all", "name", "--json"]
+    )
+    _assert_clean_error(result)
+    assert [s.config.name for s in mixer.strip] == [ORIGINAL_NAME] * len(mixer.strip)
+
+
+def test_lr_name_with_misplaced_flag_renames_nothing(mixer):
+    """lr has no channel spec, so it needs its own coverage."""
+    result = CliRunner().invoke(cli, ["--ip", "10.0.0.1", "lr", "name", "--json"])
+    _assert_clean_error(result)
+    assert mixer.lr.config.name == ORIGINAL_NAME
+
+
+# --- Malformed values must be errors, not tracebacks (round-4 F2) ----------
+
+
+def test_lr_fader_with_misplaced_flag_is_a_clean_error(mixer):
+    """`lr fader --json` read "--json" as the relative-decrement syntax.
+
+    parse_fader_value then called float("json") and, because lr_cmd was the
+    one _channel_control caller without a ValueError guard, the user got a
+    traceback.
+    """
+    result = CliRunner().invoke(cli, ["--ip", "10.0.0.1", "lr", "fader", "--json"])
+    _assert_clean_error(result)
+    assert "--json" in result.output
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["lr", "fader", "abc"],
+        ["ch", "1", "fader", "abc"],
+        ["bus", "1", "fader", "abc"],
+        ["ch", "1", "pan", "abc"],
+    ],
+    ids=lambda a: " ".join(a),
+)
+def test_non_numeric_value_is_a_clean_error(mixer, argv):
+    """A genuinely malformed value errors cleanly on every channel command."""
+    result = CliRunner().invoke(cli, ["--ip", "10.0.0.1", *argv])
+    _assert_clean_error(result)
+
+
+# --- The hint must blame the flag, not a legitimate value (round-4 F3) -----
+
+
+def test_hint_names_the_flag_not_the_legitimate_negative_value(mixer):
+    """`ch 1 --json fader -6` blamed `-6`, the one token that was correct."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "ch", "1", "--json", "fader", "-6"]
+    )
+    _assert_clean_error(result)
+    assert "--json" in result.output
+    assert "xair --json ch" in result.output
+    assert "xair -6 ch" not in result.output
+
+
+# --- The grammar the guard and the value parsers share ---------------------
+
+
+@pytest.mark.parametrize(
+    "token, is_value",
+    [
+        ("-6", True),
+        ("-6.5", True),
+        ("-50", True),
+        ("--6", True),
+        ("--3.5", True),
+        ("+3", True),
+        ("0", True),
+        ("--json", False),
+        ("--plain", False),
+        ("--dry-run", False),
+        ("-j", False),
+        ("abc", False),
+        ("-", False),
+        ("", False),
+    ],
+)
+def test_is_value_token(token, is_value):
+    """`-6` is a level, `--json` is a flag; the guard turns on this line."""
+    from xair.utils import is_value_token
+
+    assert is_value_token(token) is is_value

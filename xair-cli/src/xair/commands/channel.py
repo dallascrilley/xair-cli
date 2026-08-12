@@ -7,7 +7,12 @@ import click
 
 from xair.constants import ChannelType
 from xair.context import pass_context, requires_connection
-from xair.utils import parse_bool_value, parse_channel_spec, parse_fader_value
+from xair.utils import (
+    is_value_token,
+    parse_bool_value,
+    parse_channel_spec,
+    parse_fader_value,
+)
 
 # Mixer values are routinely negative (`fader -6`, `pan -50`, `send.1 -10`).
 # Click would otherwise read a leading dash as an option and fail with
@@ -192,7 +197,13 @@ def lr_cmd(ctx, args):
         xair lr fader -3          # Set main output to -3 dB
         xair lr mute on           # Mute main output
     """
-    _channel_control(ctx, ChannelType.LR, None, args)
+    # lr takes no channel spec, so it has no parse_channel_spec call to wrap --
+    # but the value parsers below it still raise ValueError, and without this
+    # `lr fader abc` reached the user as a traceback instead of an error.
+    try:
+        _channel_control(ctx, ChannelType.LR, None, args)
+    except ValueError as e:
+        raise click.ClickException(str(e))
 
 
 @click.command("dca", context_settings=VALUE_ARGS)
@@ -285,19 +296,27 @@ def _channel_control(
         return
 
     # These commands accept dash-leading values (see VALUE_ARGS), so a
-    # misplaced global flag arrives as an argument. Reject the surplus rather
-    # than silently ignoring it.
+    # misplaced global flag arrives as an ordinary argument in *any* position,
+    # not just the surplus one. Checking arity alone let `ch 1 name --json`
+    # through as a value: it renamed the channel to "--json" and exited 0,
+    # silently, for every channel in the spec. Scan every position, and blame
+    # the first token that is a flag rather than a value -- with a fixed
+    # position, `ch 1 --json fader -6` blamed the legitimate `-6`.
+    flag = next((a for a in args if a.startswith("-") and not is_value_token(a)), None)
+    if flag is not None:
+        # Name the flag the user actually typed and the subcommand they
+        # actually ran; a hardcoded example is wrong for every other case.
+        click_ctx = click.get_current_context(silent=True)
+        command = click_ctx.info_name if click_ctx is not None else "ch"
+        raise click.ClickException(
+            f"Unexpected option-like argument: {flag}. "
+            f"Global flags go before the command: xair {flag} {command} ..."
+        )
+
+    # Reject surplus positional arguments rather than silently ignoring them.
     if len(args) > 2:
         extra = " ".join(args[2:])
-        flag = next((a for a in args[2:] if a.startswith("-")), None)
-        hint = ""
-        if flag is not None:
-            # Name the flag the user actually typed and the subcommand they
-            # actually ran; a hardcoded example is wrong for every other case.
-            click_ctx = click.get_current_context(silent=True)
-            command = click_ctx.info_name if click_ctx is not None else "ch"
-            hint = f" Global flags go before the command: xair {flag} {command} ..."
-        raise click.ClickException(f"Unexpected extra arguments: {extra}.{hint}")
+        raise click.ClickException(f"Unexpected extra arguments: {extra}.")
 
     prop = args[0]
     value = args[1] if len(args) > 1 else None

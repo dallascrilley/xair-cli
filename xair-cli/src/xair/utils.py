@@ -107,6 +107,32 @@ def parse_bool_value(value: str, current: Optional[bool] = None) -> bool:
     raise ValueError(f"Invalid boolean value: {value}")
 
 
+def is_value_token(value: str) -> bool:
+    """Report whether `value` is a mixer value rather than a misplaced flag.
+
+    The grammar is the one `parse_fader_value` implements: `+N` is a relative
+    increase, `--N` a relative decrease, and anything else an absolute number,
+    which is routinely negative (`-6`, `-50`).
+
+    Commands that take free-form values set `ignore_unknown_options` so those
+    negative numbers survive Click's parser, which also means a misplaced
+    global flag arrives as an ordinary argument. This is the test that tells
+    the two apart: `-6` and `--3` are values, `--json` is not.
+    """
+    body = value.strip()
+
+    if body.startswith("+"):
+        body = body[1:]
+    elif body.startswith("--"):
+        body = body[2:]
+
+    try:
+        float(body)
+    except ValueError:
+        return False
+    return True
+
+
 def parse_fader_value(
     value: str, current: Optional[float] = None
 ) -> tuple[float, bool]:
@@ -118,18 +144,34 @@ def parse_fader_value(
 
     Returns:
         Tuple of (new_value, is_relative)
+
+    Raises:
+        ValueError: If the value is not a number. Callers turn this into a
+            ClickException; it must never reach the user as a traceback.
     """
     value = value.strip()
 
     if value.startswith("+"):
         if current is None:
             raise ValueError("Cannot use relative adjustment without current value")
-        delta = float(value[1:])
+        delta = _to_float(value[1:], value)
         return current + delta, True
     elif value.startswith("--"):
         if current is None:
             raise ValueError("Cannot use relative adjustment without current value")
-        delta = float(value[2:])
+        delta = _to_float(value[2:], value)
         return current - delta, True
     else:
-        return float(value), False
+        return _to_float(value, value), False
+
+
+def _to_float(body: str, original: str) -> float:
+    """Convert a fader token to a float, naming the token the user typed.
+
+    `float()` reports the stripped body ("could not convert string to float:
+    'json'"), which does not match anything the user wrote.
+    """
+    try:
+        return float(body)
+    except ValueError:
+        raise ValueError(f"Invalid value: {original} (expected a number)")
