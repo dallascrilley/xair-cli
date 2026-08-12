@@ -134,7 +134,7 @@ def channel_cmd(ctx, channel_spec, args):
         xair ch 1 send.1 -10      # Set send to bus 1
     """
     try:
-        channels = parse_channel_spec(channel_spec, len(ctx.mixer.strip))
+        channels = parse_channel_spec(channel_spec, len(ctx.mixer.strip), "Channel")
         for ch in channels:
             _channel_control(ctx, ChannelType.STRIP, ch, args)
     except ValueError as e:
@@ -173,7 +173,7 @@ def bus_cmd(ctx, bus_spec, args):
         xair bus 1-4 fader --3    # Decrease all by 3 dB
     """
     try:
-        buses = parse_channel_spec(bus_spec, len(ctx.mixer.bus))
+        buses = parse_channel_spec(bus_spec, len(ctx.mixer.bus), "Bus")
         for bus_num in buses:
             _channel_control(ctx, ChannelType.BUS, bus_num, args)
     except ValueError as e:
@@ -224,7 +224,7 @@ def dca_cmd(ctx, dca_spec, args):
     DCA level is not exposed; use `xair raw` for it.
     """
     try:
-        dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca))
+        dcas = parse_channel_spec(dca_spec, len(ctx.mixer.dca), "DCA")
         for dca_num in dcas:
             _channel_control(ctx, ChannelType.DCA, dca_num, args)
     except ValueError as e:
@@ -245,7 +245,7 @@ def fx_cmd(ctx, fx_spec, args):
         xair fx all               # Show all FX slots
     """
     try:
-        fxs = parse_channel_spec(fx_spec, len(ctx.mixer.fx))
+        fxs = parse_channel_spec(fx_spec, len(ctx.mixer.fx), "FX")
         for fx_num in fxs:
             _channel_control(ctx, ChannelType.FX, fx_num, args)
     except ValueError as e:
@@ -266,7 +266,7 @@ def rtn_cmd(ctx, rtn_spec, args):
         xair rtn all mute off     # Unmute all FX returns
     """
     try:
-        rtns = parse_channel_spec(rtn_spec, len(ctx.mixer.fxreturn))
+        rtns = parse_channel_spec(rtn_spec, len(ctx.mixer.fxreturn), "FX Return")
         for rtn_num in rtns:
             _channel_control(ctx, ChannelType.FXRETURN, rtn_num, args)
     except ValueError as e:
@@ -329,6 +329,12 @@ def _get_channel_props(obj, channel_type: str) -> dict[str, object]:
 
     if hasattr(cls, "fader"):
         props["fader"] = obj.fader
+
+    if hasattr(cls, "color"):
+        props["color"] = obj.color
+
+    if hasattr(cls, "type"):
+        props["type"] = obj.type
 
     return props
 

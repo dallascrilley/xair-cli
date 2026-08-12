@@ -19,7 +19,7 @@ from pathlib import Path
 
 import click
 
-from xair.config import load_config
+from xair.config import ConfigError, load_config
 from xair.constants import EXIT_ERROR, EXIT_NOT_FOUND, EXIT_USAGE
 from xair.context import pass_context
 from xair.version import get_version
@@ -99,7 +99,12 @@ def cli(
                 hints=[f"Create it with: xair --config {config_path} config init"],
             )
 
-    cfg = load_config(config_path)
+    try:
+        cfg = load_config(config_path)
+    except ConfigError as e:
+        ctx.fail(
+            str(e), EXIT_USAGE, hints=["Fix the file, or point --config elsewhere."]
+        )
     conn = cfg.get("connection", {})
 
     ctx.config_path = config_path

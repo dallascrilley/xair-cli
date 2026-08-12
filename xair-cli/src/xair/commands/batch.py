@@ -88,7 +88,9 @@ def _execute_batch_line(ctx, args: list):
             if len(cmd_args) < 1:
                 raise click.ClickException(f"{cmd} requires a channel specifier")
             collection = getattr(ctx.mixer, config.mixer_attr)
-            channels = parse_channel_spec(cmd_args[0], len(collection))
+            channels = parse_channel_spec(
+                cmd_args[0], len(collection), config.display_name
+            )
             for ch_num in channels:
                 _channel_control(ctx, channel_type, ch_num, tuple(cmd_args[1:]))
         else:

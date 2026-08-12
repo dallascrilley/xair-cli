@@ -150,3 +150,20 @@ class TestBooleanValues:
         result = CliRunner().invoke(cli, ["--dry-run", "ch", "1", "phantom", "on"])
         assert result.exit_code == 0, result.output
         assert "phantom = on" in result.output
+
+
+@pytest.mark.parametrize(
+    "args, label",
+    [
+        (["ch", "99", "fader"], "Channel 99"),
+        (["bus", "99", "fader"], "Bus 99"),
+        (["dca", "99", "mute", "on"], "DCA 99"),
+        (["fx", "99", "type", "1"], "FX 99"),
+        (["rtn", "99", "fader"], "FX Return 99"),
+    ],
+)
+def test_range_errors_name_the_right_thing(args, label):
+    """Every family reported "Channel N out of range", whatever it addressed."""
+    result, _ = _osc(args)
+    assert result.exit_code != 0
+    assert f"{label} out of range" in result.output

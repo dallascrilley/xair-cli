@@ -4,7 +4,9 @@ from difflib import get_close_matches
 from typing import Optional
 
 
-def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
+def parse_channel_spec(
+    spec: str, max_channel: int, label: str = "Channel"
+) -> list[int]:
     """Parse channel specification.
 
     Supports:
@@ -16,6 +18,7 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
     Args:
         spec: Channel specification string
         max_channel: Maximum valid channel number
+        label: What is being addressed, for error messages ("Bus", "DCA", ...)
 
     Returns:
         Sorted list of unique channel numbers
@@ -39,11 +42,11 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
             try:
                 channels.append(int(part))
             except ValueError:
-                raise ValueError(f"Invalid channel number: {part}")
+                raise ValueError(f"Invalid {label.lower()} number: {part}")
 
     for ch in channels:
         if not 1 <= ch <= max_channel:
-            raise ValueError(f"Channel {ch} out of range (1-{max_channel})")
+            raise ValueError(f"{label} {ch} out of range (1-{max_channel})")
 
     return sorted(set(channels))
 

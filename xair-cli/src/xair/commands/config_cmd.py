@@ -130,7 +130,8 @@ model = "{model}"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(config_content)
 
-    # Success feedback
-    click.echo(f"✓ Config saved to {config_path}")
-    click.echo("\nTest connection:")
-    click.echo("  xair info")
+    # Success feedback, in whichever mode was requested
+    ctx.changed(
+        {"action": "init", "path": str(config_path), "ip": ip, "model": model},
+        f"\u2713 Config saved to {config_path}\n\nTest connection:\n  xair info",
+    )

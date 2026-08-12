@@ -175,18 +175,27 @@ def status(ctx):
 
     if ctx.json_output:
         click.echo(json.dumps({"channels": channels}))
-    else:
-        info_data = ctx.mixer.info_response
-        model = info_data[2] if len(info_data) > 2 else ctx.model
-        ip = info_data[0] if len(info_data) > 0 else ctx.ip
-        click.echo(f"{model} @ {ip}")
-        click.echo("-" * 40)
+        return
+
+    if ctx.plain_output:
         for ch in channels:
-            mute_str = " (muted)" if ch["muted"] else ""
-            bar = level_bar(ch["fader"])
-            click.echo(
-                f"CH {ch['channel']:02d} [{ch['name'][:8]:8s}] {bar} {ch['fader']:+.1f} dB{mute_str}"
-            )
+            prefix = f"ch{ch['channel']}"
+            click.echo(f"{prefix}.name={ch['name']}")
+            click.echo(f"{prefix}.fader={ch['fader']}")
+            click.echo(f"{prefix}.muted={ch['muted']}")
+        return
+
+    info_data = ctx.mixer.info_response
+    model = info_data[2] if len(info_data) > 2 else ctx.model
+    ip = info_data[0] if len(info_data) > 0 else ctx.ip
+    click.echo(f"{model} @ {ip}")
+    click.echo("-" * 40)
+    for ch in channels:
+        mute_str = " (muted)" if ch["muted"] else ""
+        bar = level_bar(ch["fader"])
+        click.echo(
+            f"CH {ch['channel']:02d} [{ch['name'][:8]:8s}] {bar} {ch['fader']:+.1f} dB{mute_str}"
+        )
 
 
 @click.command("meters")
@@ -200,7 +209,9 @@ def meters_cmd(ctx, watch):
     for brief snapshots.
     """
     if watch:
-        click.echo("Press Ctrl-C to stop")
+        # stderr: stdout must stay parseable under --json/--plain.
+        if not ctx.quiet:
+            click.echo("Press Ctrl-C to stop", err=True)
         import time
 
         try:

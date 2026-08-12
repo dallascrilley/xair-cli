@@ -27,11 +27,26 @@ DEFAULT_CONFIG = """\
 """
 
 
+class ConfigError(Exception):
+    """Raised when a config file exists but cannot be read."""
+
+
 def load_config(config_path: Optional[Path] = None) -> dict[str, Any]:
-    """Load configuration from TOML file."""
+    """Load configuration from TOML file.
+
+    Raises:
+        ConfigError: The file exists but is not valid TOML, or cannot be read.
+            Callers surface this as a normal CLI error; a corrupt config must
+            not produce a raw tomllib traceback.
+    """
     paths = [config_path] if config_path else CONFIG_PATHS
     for path in paths:
         if path and path.exists():
-            with open(path, "rb") as f:
-                return tomllib.load(f)
+            try:
+                with open(path, "rb") as f:
+                    return tomllib.load(f)
+            except tomllib.TOMLDecodeError as e:
+                raise ConfigError(f"Invalid TOML in {path}: {e}") from e
+            except OSError as e:
+                raise ConfigError(f"Cannot read {path}: {e}") from e
     return {}
