@@ -32,15 +32,8 @@ $ xair --ip 192.168.1.50 --json health
 
 ## Installation
 
-From PyPI (package name: `dc-xair-cli`, CLI: `xair`):
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install dc-xair-cli
-```
-
-From source (repo root):
+From source (repo root). This is the only path that gives you the build this
+README describes:
 
 ```bash
 ./setup.sh           # creates ./.venv if needed, installs the package into it
@@ -60,6 +53,18 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -e "./xair-cli"
 ```
+
+**Why not `pip install dc-xair-cli` right now.** The package exists on PyPI,
+but the published wheel labeled 2.4.3 was built from 2.4.1-era code: it
+predates the negative-value parsing, the misplaced-flag guards, and the
+`--dry-run` safety work this README documents. Worst of the differences:
+`xair --dry-run discover` from that wheel puts a real UDP broadcast on the
+wire, which this README promises never happens. It also omits the `docs`
+command and ships without LICENSE and NOTICE. You can tell the builds apart:
+the stale wheel prints `2.4.1` from `xair --version`; a source build prints
+the current version. PyPI filenames are immutable, so the fix will arrive as
+a release newer than 2.4.3; until one appears there, install from source. I
+will remove this caveat when that release lands.
 
 ## Quick start
 
@@ -184,6 +189,14 @@ Dry-run mode: nothing is sent to XR18 (no IP configured)
 [dry-run] would query /ch/01/mix/fader
 [dry-run] would send  /ch/01/mix/fader 0.6
 fader = -6.0 dB
+```
+
+Commands that would otherwise reach the network are previewed too, so
+`--dry-run` never puts a packet on the wire:
+
+```console
+$ xair --dry-run discover
+DRY RUN: would broadcast discovery on port 10024
 ```
 
 Preview lines go to stderr, so stdout carries only the command's own output:
