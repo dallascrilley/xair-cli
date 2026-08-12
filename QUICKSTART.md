@@ -4,16 +4,19 @@ Get up and running with the xair CLI in minutes.
 
 ## Setup
 
+From PyPI (package name: `dc-xair-cli`, CLI: `xair`):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install dc-xair-cli
+```
+
 From source (repo root):
 
 ```bash
 ./setup.sh
 ```
-
-The PyPI package (`dc-xair-cli`) currently serves a stale build that predates
-this guide; see the caveat in the [README's Installation
-section](README.md#installation). Install from source until a release newer
-than 2.4.3 is on PyPI.
 
 Or manually:
 
