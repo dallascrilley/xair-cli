@@ -47,6 +47,7 @@ def batch_cmd(ctx, input_file, continue_on_error):
         xair batch -f soundcheck.txt
         xair batch --continue-on-error < commands.txt
     """
+    failures = 0
     for line_num, line in enumerate(input_file, 1):
         line = line.strip()
 
@@ -61,9 +62,16 @@ def batch_cmd(ctx, input_file, continue_on_error):
             _execute_batch_line(ctx, args)
 
         except Exception as e:
+            failures += 1
             click.echo(f"Line {line_num}: {e}", err=True)
             if not continue_on_error:
                 sys.exit(EXIT_ERROR)
+
+    # --continue-on-error means "run every line", not "pretend it worked":
+    # a caller must still be able to tell that something failed.
+    if failures:
+        click.echo(f"{failures} line(s) failed", err=True)
+        sys.exit(EXIT_ERROR)
 
 
 def _execute_batch_line(ctx, args: list):
@@ -88,7 +96,9 @@ def _execute_batch_line(ctx, args: list):
             if len(cmd_args) < 1:
                 raise click.ClickException(f"{cmd} requires a channel specifier")
             collection = getattr(ctx.mixer, config.mixer_attr)
-            channels = parse_channel_spec(cmd_args[0], len(collection))
+            channels = parse_channel_spec(
+                cmd_args[0], len(collection), config.display_name
+            )
             for ch_num in channels:
                 _channel_control(ctx, channel_type, ch_num, tuple(cmd_args[1:]))
         else:
@@ -119,6 +129,11 @@ def _execute_raw_command(ctx, cmd_args: list):
         except ValueError:
             pass  # Keep as string
         ctx.mixer.send(path, value)
+        verb = "Would send" if ctx.dry_run else "Sent"
+        ctx.changed(
+            {"path": path, "value": value, "dry_run": ctx.dry_run},
+            f"{verb}: {path} {value}",
+        )
     else:
-        result = ctx.mixer.query(path)
-        click.echo(f"{path} = {result}")
+        result = list(ctx.mixer.query(path))
+        ctx.output({"path": path, "value": result}, f"{path} = {result}")

@@ -38,10 +38,11 @@ def scene_load(ctx, scene_num, force):
     ctx.connect()
     try:
         ctx.mixer.send("/-snap/load", scene_num - 1)
-        if ctx.json_output:
-            click.echo(json.dumps({"action": "load", "scene": scene_num}))
-        elif not ctx.quiet:
-            click.echo(f"Loaded scene {scene_num}")
+        verb = "Would load" if ctx.dry_run else "Loaded"
+        ctx.changed(
+            {"action": "load", "scene": scene_num, "dry_run": ctx.dry_run},
+            f"{verb} scene {scene_num}",
+        )
     finally:
         ctx.disconnect()
 
@@ -63,16 +64,17 @@ def scene_save(ctx, scene_num, name):
         ctx.mixer.send(f"/-snap/{scene_num - 1}/name", name)
 
     ctx.mixer.send("/-snap/save", scene_num - 1)
-    if ctx.json_output:
-        data = {"action": "save", "scene": scene_num}
-        if name:
-            data["name"] = name
-        click.echo(json.dumps(data))
-    elif not ctx.quiet:
-        if name:
-            click.echo(f'Saved to scene {scene_num} "{name}"')
-        else:
-            click.echo(f"Saved to scene {scene_num}")
+    data: dict[str, object] = {
+        "action": "save",
+        "scene": scene_num,
+        "dry_run": ctx.dry_run,
+    }
+    verb = "Would save to" if ctx.dry_run else "Saved to"
+    human = f"{verb} scene {scene_num}"
+    if name:
+        data["name"] = name
+        human = f'{verb} scene {scene_num} "{name}"'
+    ctx.changed(data, human)
 
 
 @scene.command("show")
@@ -105,9 +107,15 @@ def scene_list(ctx):
 
     if ctx.json_output:
         click.echo(json.dumps({"scenes": scenes}))
-    else:
-        if not scenes:
-            click.echo("No named scenes found")
-        else:
-            for s in scenes[:20]:
-                click.echo(f"{s['slot']:2d}: {s['name']}")
+        return
+
+    if ctx.plain_output:
+        for entry in scenes:
+            click.echo(f"scene{entry['slot']}={entry['name']}")
+        return
+
+    if not scenes:
+        click.echo("No named scenes found")
+        return
+    for entry in scenes[:20]:
+        click.echo(f"{entry['slot']:2d}: {entry['name']}")

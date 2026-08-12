@@ -43,8 +43,15 @@ pip install dc-xair-cli
 From source (repo root):
 
 ```bash
-./setup.sh
+./setup.sh           # creates ./.venv if needed, installs the package into it
+./setup.sh --dev     # same, plus the test/lint/build extras
+source .venv/bin/activate
 ```
+
+`setup.sh` installs into an already-activated virtualenv if there is one,
+otherwise into `./.venv`. It uses `uv` when available and `pip` when not, and
+prints which environment and installer it used. Set `PYTHON=/path/to/python3.x`
+to choose the interpreter for the virtualenv it creates.
 
 Or manually:
 
@@ -142,14 +149,54 @@ xair health --auto-discover           # find the mixer first, then check it
 | `comp`    | Compressor enable           | on/off        |
 | `send.N`  | Send level to bus N         | -90 to +10 dB |
 
-## Relative adjustments
+Not every channel type has every property. DCA groups expose `mute`, `name`,
+and `color` only; use `xair raw` for anything a typed command does not cover.
 
-Use `+` or `--` for relative fader changes:
+## Negative and relative values
+
+A leading dash is a value, not an option. Absolute negatives work verbatim:
 
 ```bash
-xair ch 1 fader +3      # Increase by 3 dB
-xair ch 1 fader --6     # Decrease by 6 dB (double dash)
+xair ch 1 fader -6      # Set fader to -6 dB
+xair ch 1 pan -50       # Pan halfway left
+xair ch 1 send.1 -10    # Set send to bus 1 to -10 dB
 ```
+
+Use `+` or `--` for changes relative to the current value:
+
+```bash
+xair ch 1 fader +3      # 3 dB louder than it is now
+xair ch 1 fader --6     # 6 dB quieter than it is now (double dash)
+xair bus 1-4 fader --3  # 3 dB quieter on every bus in the range
+```
+
+So `-6` means "set to -6 dB" and `--6` means "turn down by 6 dB".
+
+## Dry run
+
+`--dry-run` prints the OSC address and value each command would send and exits
+without contacting a mixer. It needs no IP and no network:
+
+```console
+$ xair --dry-run ch 1 fader -6
+Dry-run mode: nothing is sent to XR18 (no IP configured)
+[dry-run] would query /xinfo
+[dry-run] would query /ch/01/mix/fader
+[dry-run] would send  /ch/01/mix/fader 0.6
+fader = -6.0 dB
+```
+
+Preview lines go to stderr, so stdout carries only the command's own output:
+under `--json` that is one JSON document per affected target, in dry-run and
+live alike.
+
+```console
+$ xair --json --dry-run ch 1-2 fader -6 2>/dev/null
+{"fader": -6.0, "unit": "dB"}
+{"fader": -6.0, "unit": "dB"}
+```
+
+Values read back in dry-run are placeholders; there is no mixer to ask.
 
 ## Output formats
 
@@ -188,8 +235,8 @@ holds the workspace and the package directory holds the distribution:
 
 Two consequences worth knowing before you clone:
 
-- Install and test commands run from `xair-cli/`, not the repository root.
-  `./setup.sh` does that `cd` for you.
+- Test commands run from `xair-cli/`, not the repository root. `./setup.sh`
+  installs from there for you and can be run from anywhere.
 - `README.md`, `LICENSE`, and `NOTICE` exist at the root and again in
   `xair-cli/`, kept byte-identical. The build backend only sees the inner copies
   and puts them in the published package, while GitHub renders the outer ones.
@@ -210,13 +257,27 @@ mypy .
 
 CI runs the same four commands plus `python -m build` on every pull request.
 
+## Documentation and policies
+
+- [CONTRIBUTING.md](https://github.com/dallascrilley/xair-cli/blob/main/CONTRIBUTING.md)
+  - development setup, the checks CI runs, and how to open a pull request.
+- [SECURITY.md](https://github.com/dallascrilley/xair-cli/blob/main/SECURITY.md)
+  - how to report a vulnerability privately, and what is in scope.
+- [QUICKSTART.md](https://github.com/dallascrilley/xair-cli/blob/main/QUICKSTART.md)
+  - a longer worked example than the section above.
+- [xair-cli/CHANGELOG.md](https://github.com/dallascrilley/xair-cli/blob/main/xair-cli/CHANGELOG.md)
+  - the release history.
+- [docs/](https://github.com/dallascrilley/xair-cli/tree/main/docs)
+  - `docs/archive/` holds superseded planning notes, kept for reference and not
+    maintained.
+
 ## Non-goals
 
 - No GUI. This is a command-line tool, and `xair raw` is the escape hatch for
   anything the typed commands do not cover.
-- No mixer emulator. The test suite uses a mock mixer object, so it proves
-  argument parsing, dispatch, and output formatting. It does not prove behavior
-  against real hardware.
+- No mixer emulator. The test suite uses a mock mixer plus the `--dry-run`
+  transport, so it proves argument parsing, dispatch, OSC address construction,
+  and output formatting. It does not prove behavior against real hardware.
 - Shell completions are static. They do not reflect the connected mixer's state.
 - Discovery relies on UDP broadcast, so it will not cross subnets.
 
