@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.5.0](https://github.com/dallascrilley/xair-cli/compare/v2.4.3...v2.5.0) (2026-08-12)
+
+
+### Features
+
+* add docs and health commands ([#15](https://github.com/dallascrilley/xair-cli/issues/15)) ([a138b2d](https://github.com/dallascrilley/xair-cli/commit/a138b2dd49e57d07c3ecd09235470de81d968399))
+
+
+### Bug Fixes
+
+* cold-user verification deviations (setup venv, negative args, dry-run, version drift) ([#18](https://github.com/dallascrilley/xair-cli/issues/18)) ([bd5eafe](https://github.com/dallascrilley/xair-cli/commit/bd5eafeed35fdf48eaaac3bf2681b0d42098709e))
+
+
+### Documentation
+
+* caveat the stale PyPI wheel, restore README parity, bump to 2.4.4 ([#19](https://github.com/dallascrilley/xair-cli/issues/19)) ([2b02cf6](https://github.com/dallascrilley/xair-cli/commit/2b02cf6ff081fad77ddb1a80077b09acf8fc4159))
+
 ## [2.4.3](https://github.com/dallascrilley/xair-cli/compare/v2.4.2...v2.4.3) (2026-01-17)
 
 
