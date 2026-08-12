@@ -48,6 +48,18 @@ def test_dry_run_previews_without_a_mixer(args, expected_address):
     assert expected_address in result.output
 
 
+def test_dca_mute_sends_exactly_one_message():
+    """Probing which properties a channel type has must not issue OSC reads."""
+    result = _invoke(["dca", "1", "mute", "off"])
+    assert result.exit_code == 0, result.output
+    previews = [
+        line
+        for line in result.output.splitlines()
+        if line.startswith("[dry-run]") and "/xinfo" not in line
+    ]
+    assert previews == ["[dry-run] would send  /dca/1/on 1"]
+
+
 def test_dry_run_reports_reads_too():
     """A read previews the query it would have issued."""
     result = _invoke(["ch", "1", "fader"])

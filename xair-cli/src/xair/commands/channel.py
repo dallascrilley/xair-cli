@@ -264,6 +264,18 @@ def _channel_control(
         ctx.output(data)
         return
 
+    # These commands accept dash-leading values (see VALUE_ARGS), so a
+    # misplaced global flag arrives as an argument. Reject the surplus rather
+    # than silently ignoring it.
+    if len(args) > 2:
+        extra = " ".join(args[2:])
+        hint = (
+            " Global flags go before the command: xair --json ch 1 fader"
+            if any(a.startswith("-") for a in args[2:])
+            else ""
+        )
+        raise click.ClickException(f"Unexpected extra arguments: {extra}.{hint}")
+
     prop = args[0]
     value = args[1] if len(args) > 1 else None
 
@@ -369,8 +381,10 @@ def _access_property(
 
     if spec.subobj and hasattr(obj, spec.subobj):
         subobj = getattr(obj, spec.subobj)
-    elif hasattr(obj, spec.attr):
+    elif hasattr(type(obj), spec.attr):
         # DCA groups carry on/name/color directly instead of under .mix.
+        # Ask the class, not the instance: these are properties that issue an
+        # OSC query when read, and probing for existence must not send one.
         subobj = obj
     else:
         raise click.ClickException(

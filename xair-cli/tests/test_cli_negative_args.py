@@ -104,6 +104,25 @@ def test_raw_accepts_negative_value(mixer):
     mixer.send.assert_called_once_with("/ch/01/mix/on", -1)
 
 
+def test_misplaced_global_flag_is_rejected_not_swallowed(mixer):
+    """Passing options through must not silently eat a misplaced --json."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "ch", "1", "mute", "on", "--json"]
+    )
+    assert result.exit_code != 0
+    assert "Unexpected extra arguments: --json" in result.output
+    assert "Global flags go before the command" in result.output
+
+
+def test_extra_positional_arguments_are_rejected(mixer):
+    """Surplus values are an error, not silently dropped."""
+    result = CliRunner().invoke(
+        cli, ["--ip", "10.0.0.1", "ch", "1", "mute", "on", "extra"]
+    )
+    assert result.exit_code != 0
+    assert "Unexpected extra arguments: extra" in result.output
+
+
 def test_help_still_works_with_pass_through_options(mixer):
     """Passing unknown options through must not break --help."""
     result = CliRunner().invoke(cli, ["ch", "--help"])
