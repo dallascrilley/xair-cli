@@ -11,7 +11,7 @@ EXAMPLES:
     xair scene load 1             # Load scene 1
     xair status                   # Show mixer overview
 
-Need help? Report issues at: https://github.com/dallascrilley/xair/issues
+Need help? Report issues at: https://github.com/dallascrilley/xair-cli/issues
 """
 
 import sys
