@@ -8,6 +8,7 @@ first line of otherwise-valid JSON.
 """
 
 import json
+import re
 
 import pytest
 from click.testing import CliRunner
@@ -45,13 +46,24 @@ def test_json_mode_emits_only_json(args):
             json.loads(line)
 
 
+# A key=value line: a bare key, then '=', then anything. `"=" in line` is NOT
+# enough — it passes on human text like `/ch/01/mix/fader = (0,)`.
+KEY_VALUE = re.compile(r"^[\w.\[\]/-]+=")
+
+
 @pytest.mark.parametrize("args", COMMANDS, ids=lambda a: " ".join(a))
 def test_plain_mode_emits_only_key_value(args):
     result = CliRunner().invoke(cli, ["--plain", "--dry-run", *args])
     assert result.exit_code == 0, result.output
     for line in result.stdout.splitlines():
         if line.strip():
-            assert "=" in line, f"not key=value: {line!r}"
+            assert KEY_VALUE.match(line), f"not key=value: {line!r}"
+
+
+def test_the_key_value_pattern_rejects_human_text():
+    """Guard the guard: the old assertion passed on this exact string."""
+    assert not KEY_VALUE.match("/ch/01/mix/fader = (0,)")
+    assert KEY_VALUE.match("value=[0]")
 
 
 def test_meters_watch_banner_is_not_on_stdout(monkeypatch):
@@ -120,3 +132,63 @@ def test_dca_listing_includes_color():
     """`dca 1 color` works, so the listing must show it."""
     result = CliRunner().invoke(cli, ["--json", "--dry-run", "dca", "1"])
     assert "color" in json.loads(result.stdout)
+
+
+def test_config_init_prompts_do_not_pollute_stdout(tmp_path):
+    """Prompts landed on the same stdout line as the JSON document."""
+    target = tmp_path / "prompted.toml"
+    result = CliRunner().invoke(
+        cli,
+        ["--json", "--config", str(target), "config", "init"],
+        input="10.0.0.4\nXR18\n",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ip"] == "10.0.0.4"
+    assert "Mixer IP address" in result.output  # still prompted, on stderr
+
+
+def test_config_init_abort_message_is_not_on_stdout(tmp_path):
+    """Declining the overwrite wrote "Aborted." to stdout in every mode."""
+    target = tmp_path / "exists.toml"
+    target.write_text('[connection]\nip = "1.1.1.1"\n')
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--json",
+            "--config",
+            str(target),
+            "config",
+            "init",
+            "--ip",
+            "9.9.9.9",
+            "--model",
+            "XR18",
+        ],
+        input="n\n",
+    )
+    assert result.exit_code != 0
+    assert result.stdout.strip() == ""
+    assert "Aborted." in result.output
+
+
+def test_config_init_path_survives_quiet(tmp_path):
+    """The written path is the result, not a confirmation."""
+    target = tmp_path / "quiet.toml"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--json",
+            "--quiet",
+            "--config",
+            str(target),
+            "config",
+            "init",
+            "--ip",
+            "10.0.0.5",
+            "--model",
+            "XR18",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["path"] == str(target)

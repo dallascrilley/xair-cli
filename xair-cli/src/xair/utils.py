@@ -34,10 +34,16 @@ def parse_channel_spec(
         part = part.strip()
         if "-" in part:
             try:
-                start, end = part.split("-", 1)
-                channels.extend(range(int(start), int(end) + 1))
+                start_s, end_s = part.split("-", 1)
+                start, end = int(start_s), int(end_s)
             except ValueError:
-                raise ValueError(f"Invalid range: {part}")
+                raise ValueError(f"Invalid {label.lower()} range: {part}")
+            if start > end:
+                raise ValueError(
+                    f"Invalid {label.lower()} range: {part} "
+                    f"(start {start} is above end {end})"
+                )
+            channels.extend(range(start, end + 1))
         else:
             try:
                 channels.append(int(part))

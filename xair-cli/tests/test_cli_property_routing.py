@@ -167,3 +167,17 @@ def test_range_errors_name_the_right_thing(args, label):
     result, _ = _osc(args)
     assert result.exit_code != 0
     assert f"{label} out of range" in result.output
+
+
+def test_inverted_range_is_rejected():
+    """`ch 5-2` silently succeeded with an empty range and no output."""
+    result, sends = _osc(["ch", "5-2", "mute", "on"])
+    assert result.exit_code != 0
+    assert "start 5 is above end 2" in result.output
+    assert sends == []
+
+
+def test_invalid_range_names_the_family():
+    result, _ = _osc(["bus", "a-b", "fader", "0"])
+    assert result.exit_code != 0
+    assert "Invalid bus range" in result.output

@@ -1,7 +1,5 @@
 """Raw OSC command."""
 
-import json
-
 import click
 
 from xair.commands.channel import VALUE_ARGS
@@ -22,11 +20,8 @@ def raw_cmd(ctx, path, value):
         xair raw /ch/01/mix/fader 0.75      # Set value (0-1 normalized)
     """
     if value is None:
-        result = ctx.mixer.query(path)
-        if ctx.json_output:
-            click.echo(json.dumps({"path": path, "value": result}))
-        else:
-            click.echo(f"{path} = {result}")
+        result = list(ctx.mixer.query(path))
+        ctx.output({"path": path, "value": result}, f"{path} = {result}")
     else:
         try:
             if "." in value:

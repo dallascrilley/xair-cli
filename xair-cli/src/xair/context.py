@@ -56,6 +56,9 @@ class Context:
         self.timeout: float = 5.0
         self.dry_run: bool = False
         self.config_path: Optional[Path] = None
+        #: Set when a config file exists but could not be parsed. Only the
+        #: `config` commands run in that state, so they can report or repair it.
+        self.config_error: Optional[str] = None
         self.mixer: Optional["XAirRemote"] = None
 
     def connect(self) -> None:

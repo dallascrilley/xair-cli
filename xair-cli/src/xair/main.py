@@ -89,23 +89,32 @@ def cli(
     ctx.plain_output = plain_output
     ctx.quiet = quiet
 
-    # `--config` doubles as the target path for `xair config init`, so a
-    # missing file is only an error for commands that need to read one.
-    if config_path is not None and not config_path.exists():
-        if click.get_current_context().invoked_subcommand != "config":
-            ctx.fail(
-                f"Config file not found: {config_path}",
-                EXIT_NOT_FOUND,
-                hints=[f"Create it with: xair --config {config_path} config init"],
-            )
+    # The `config` commands exist to create and inspect the config file, so
+    # they must stay usable when it is missing or broken. Every other command
+    # needs a readable config and fails loudly.
+    managing_config = click.get_current_context().invoked_subcommand == "config"
 
+    if config_path is not None and not config_path.exists() and not managing_config:
+        ctx.fail(
+            f"Config file not found: {config_path}",
+            EXIT_NOT_FOUND,
+            hints=[f"Create it with: xair --config {config_path} config init"],
+        )
+
+    cfg: dict[str, object] = {}
     try:
         cfg = load_config(config_path)
     except ConfigError as e:
-        ctx.fail(
-            str(e), EXIT_USAGE, hints=["Fix the file, or point --config elsewhere."]
-        )
+        if not managing_config:
+            ctx.fail(
+                str(e), EXIT_USAGE, hints=["Fix the file, or point --config elsewhere."]
+            )
+        # `config show` prints it, `config init --force` overwrites it.
+        ctx.config_error = str(e)
+
     conn = cfg.get("connection", {})
+    if not isinstance(conn, dict):  # pragma: no cover - load_config validates
+        conn = {}
 
     ctx.config_path = config_path
     ctx.ip = ip or conn.get("ip")

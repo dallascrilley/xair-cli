@@ -60,7 +60,12 @@ def config_show(ctx):
 
 def _show_file(ctx, path: Path) -> None:
     """Render a config file in the active output mode."""
-    content = path.read_text()
+    try:
+        content = path.read_text()
+    except (OSError, UnicodeDecodeError) as e:
+        ctx.fail(f"Cannot read {path}: {e}", EXIT_NOT_FOUND)
+    if ctx.config_error and not ctx.quiet:
+        click.echo(f"Warning: {ctx.config_error}", err=True)
     if ctx.json_output:
         click.echo(json.dumps({"path": str(path), "content": content}))
         return
@@ -100,14 +105,16 @@ def config_init(ctx, path, ip, model, force):
         xair config init --path ./xair.toml      # Custom location
         xair --config ./xair.toml config init    # Same, via the global flag
     """
-    # Interactive mode: prompt for missing values
+    # Interactive mode: prompt for missing values. Prompts go to stderr so
+    # stdout stays a single machine-readable document under --json/--plain.
     if not ip:
-        ip = click.prompt("Mixer IP address", default="192.168.1.50")
+        ip = click.prompt("Mixer IP address", default="192.168.1.50", err=True)
     if not model:
         model = click.prompt(
             "Mixer model",
             type=click.Choice(["XR18", "XR16", "XR12", "MR18", "X32"]),
             default="XR18",
+            err=True,
         )
 
     # Build config content
@@ -122,16 +129,17 @@ model = "{model}"
 
     # Check if exists
     if config_path.exists() and not force:
-        if not click.confirm(f"{config_path} exists. Overwrite?"):
-            click.echo("Aborted.")
+        if not click.confirm(f"{config_path} exists. Overwrite?", err=True):
+            click.echo("Aborted.", err=True)
             raise click.Abort()
 
     # Write file
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(config_content)
 
-    # Success feedback, in whichever mode was requested
-    ctx.changed(
+    # The written path is the result, not a confirmation, so it survives
+    # --quiet: a script needs to know where the file landed.
+    ctx.output(
         {"action": "init", "path": str(config_path), "ip": ip, "model": model},
         f"\u2713 Config saved to {config_path}\n\nTest connection:\n  xair info",
     )
