@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.4.4](https://github.com/dallascrilley/xair-cli/compare/v2.4.3...v2.4.4) (2026-08-11)
+
+
+### Bug Fixes
+
+* negative and relative values parse on all channel commands (`fader -6`, `--6`, `+6`) ([#18](https://github.com/dallascrilley/xair-cli/issues/18))
+* `--dry-run` previews every command family and puts nothing on the wire, including `discover` ([#18](https://github.com/dallascrilley/xair-cli/issues/18))
+* misplaced global flags are rejected with a hint instead of being swallowed as values ([#18](https://github.com/dallascrilley/xair-cli/issues/18))
+* `setup.sh` works with and without uv, inside and outside an activated virtualenv ([#18](https://github.com/dallascrilley/xair-cli/issues/18))
+* `xair --version` reads from package metadata instead of a hardcoded literal ([#18](https://github.com/dallascrilley/xair-cli/issues/18))
+
+
+### Documentation
+
+* README/QUICKSTART PyPI install restored now that the published wheel matches the tree; root/package doc parity enforced by test ([#19](https://github.com/dallascrilley/xair-cli/issues/19))
+* wheel now ships LICENSE and NOTICE, including the vendored xair_api license ([#19](https://github.com/dallascrilley/xair-cli/issues/19))
+
 ## [2.4.3](https://github.com/dallascrilley/xair-cli/compare/v2.4.2...v2.4.3) (2026-01-17)
 
 
