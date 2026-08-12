@@ -180,14 +180,23 @@ without contacting a mixer. It needs no IP and no network:
 ```console
 $ xair --dry-run ch 1 fader -6
 Dry-run mode: nothing is sent to XR18 (no IP configured)
+[dry-run] would query /xinfo
 [dry-run] would query /ch/01/mix/fader
 [dry-run] would send  /ch/01/mix/fader 0.6
 fader = -6.0 dB
 ```
 
-Preview lines go to stderr, so `--json --dry-run` still writes one parseable
-document to stdout. Values read back in dry-run are placeholders; there is no
-mixer to ask.
+Preview lines go to stderr, so stdout carries only the command's own output:
+under `--json` that is one JSON document per affected target, in dry-run and
+live alike.
+
+```console
+$ xair --json --dry-run ch 1-2 fader -6 2>/dev/null
+{"fader": -6.0, "unit": "dB"}
+{"fader": -6.0, "unit": "dB"}
+```
+
+Values read back in dry-run are placeholders; there is no mixer to ask.
 
 ## Output formats
 

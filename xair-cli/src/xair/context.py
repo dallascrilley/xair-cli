@@ -133,12 +133,34 @@ class Context:
                 payload["hints"] = hint_list
             click.echo(json.dumps(payload))
         elif self.plain_output:
-            click.echo(f"status=error\nerror={message}", err=True)
+            click.echo("status=error", err=True)
+            click.echo(f"error={message}", err=True)
+            for hint in hint_list:
+                click.echo(f"hint={hint}", err=True)
         else:
             click.echo(f"Error: {message}", err=True)
             for hint in hint_list:
                 click.echo(hint, err=True)
         sys.exit(exit_code)
+
+    def changed(self, data: dict[str, object], human: str) -> None:
+        """Confirm a state change in the active output mode.
+
+        Set operations used to print human text to stdout even under
+        ``--json``, which broke stdout for machine consumers. JSON mode now
+        emits one document per affected target, so `xair --json ch 1-4 fader
+        -6` is parseable line by line.
+        """
+        if self.quiet:
+            return
+        if self.json_output:
+            click.echo(json.dumps(data))
+        elif self.plain_output:
+            for key, value in data.items():
+                if key != "unit":  # Skip metadata in plain mode
+                    click.echo(f"{key}={value}")
+        else:
+            click.echo(human)
 
     def output(
         self, data: dict[str, object], human_format: Optional[str] = None

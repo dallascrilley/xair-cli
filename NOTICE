@@ -20,7 +20,9 @@ Python package (version 2.4.1).
 Full license text: `xair-cli/lib/xair_api/LICENSE`.
 
 The vendored copy has been modified. Changes include an `IRemoteObject` base
-class extracted from seven duplicated abstract base classes and fixes for mypy
-type errors. Run `git log -- xair-cli/lib/xair_api` for the full record. The
+class extracted from seven duplicated abstract base classes, fixes for mypy
+type errors, and a `Mix.pan` property (`/<object>/mix/pan`, -100 to +100) that
+upstream does not provide. Run `git log -- xair-cli/lib/xair_api` for the full
+record. The
 vendored copy is redistributed in the `dc-xair-cli` wheel under the same MIT
 terms as upstream.

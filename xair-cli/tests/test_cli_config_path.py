@@ -64,6 +64,24 @@ def test_missing_config_is_still_an_error_for_other_commands(tmp_path):
     assert "Config file not found" in result.output
 
 
+def test_config_show_reports_the_explicit_path(tmp_path):
+    """`config show` must not silently fall back to the default search paths."""
+    missing = tmp_path / "typo.toml"
+    result = CliRunner().invoke(cli, ["--config", str(missing), "config", "show"])
+    assert result.exit_code != 0
+    assert f"Config file not found: {missing}" in result.output
+    assert "Searched:" not in result.output
+
+
+def test_config_show_displays_the_explicit_file(tmp_path):
+    cfg = tmp_path / "xair.toml"
+    cfg.write_text('[connection]\nip = "10.0.0.7"\n')
+    result = CliRunner().invoke(cli, ["--config", str(cfg), "config", "show"])
+    assert result.exit_code == 0, result.output
+    assert f"Config loaded from: {cfg}" in result.output
+    assert "10.0.0.7" in result.output
+
+
 def test_existing_config_is_loaded(tmp_path):
     """A real config file still supplies the connection settings."""
     cfg = tmp_path / "xair.toml"

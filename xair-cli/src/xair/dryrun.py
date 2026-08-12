@@ -10,6 +10,12 @@ exactly the address the mixer would have received.
 Reads have no answer in dry-run (there is no mixer to answer them), so the
 transport feeds a clearly-labelled placeholder reply back through the same
 dispatcher a live mixer reply would travel through.
+
+Precondition: single-threaded construction. ``build_dry_run_mixer`` swaps a
+module-level global for the duration of the call, so a *real* ``XAirRemote``
+built concurrently in another thread would get the non-transmitting transport.
+The CLI builds exactly one mixer, on the main thread, so this holds; anything
+that changes that must serialise around ``build_dry_run_mixer``.
 """
 
 from __future__ import annotations
@@ -27,7 +33,10 @@ from xair_api.xair import XAirRemote
 DRY_RUN_IP = "0.0.0.0"
 
 #: Placeholder scalar handed back for reads. There is no mixer to ask.
-DRY_RUN_VALUE = 0.0
+#: An int, because the mixer answers integer fields (colour, mode index) with
+#: ints and some of them index a tuple; float-typed reads would misreport
+#: those and blow up on the tuple lookups.
+DRY_RUN_VALUE = 0
 
 #: Placeholder name handed back for ``*/name`` reads.
 DRY_RUN_NAME = ""

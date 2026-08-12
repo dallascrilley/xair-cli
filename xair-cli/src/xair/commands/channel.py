@@ -7,7 +7,7 @@ import click
 
 from xair.constants import ChannelType
 from xair.context import pass_context, requires_connection
-from xair.utils import parse_channel_spec, parse_fader_value
+from xair.utils import parse_bool_value, parse_channel_spec, parse_fader_value
 
 # Mixer values are routinely negative (`fader -6`, `pan -50`, `send.1 -10`).
 # Click would otherwise read a leading dash as an option and fail with
@@ -15,12 +15,23 @@ from xair.utils import parse_channel_spec, parse_fader_value
 # unknown dash-leading tokens through as arguments instead.
 VALUE_ARGS: dict[str, bool] = {"ignore_unknown_options": True}
 
+# Properties documented as "on|off|toggle". They resolve through
+# parse_bool_value so `toggle` actually toggles and a bad value errors
+# instead of being read as "off".
+BOOL_PROPS = frozenset({"mute", "on", "lr", "eq", "gate", "comp"})
+
 
 @dataclass(frozen=True)
 class PropSpec:
     subobj: Optional[str]
     attr: str
     convert: Callable[[str], Any]
+    #: True when a channel type may expose this property directly on the
+    #: object instead of under `subobj` (DCA groups carry on/name/color that
+    #: way). Only set it where `attr` uniquely identifies the property: `eq`,
+    #: `gate` and `comp` all use attr="on", so allowing them to fall back
+    #: would route them to a DCA's mute state.
+    allow_direct: bool = False
 
 
 @dataclass(frozen=True)
@@ -319,12 +330,19 @@ def _access_property(
     """Access a property on a channel object (get or set)."""
     prop_map: dict[str, PropSpec] = {
         "fader": PropSpec("mix", "fader", float),
-        "mute": PropSpec("mix", "on", lambda v: v.lower() not in ("on", "true", "1")),
-        "on": PropSpec("mix", "on", lambda v: v.lower() in ("on", "true", "1")),
+        "mute": PropSpec(
+            "mix",
+            "on",
+            lambda v: v.lower() not in ("on", "true", "1"),
+            allow_direct=True,
+        ),
+        "on": PropSpec(
+            "mix", "on", lambda v: v.lower() in ("on", "true", "1"), allow_direct=True
+        ),
         "lr": PropSpec("mix", "lr", lambda v: v.lower() in ("on", "true", "1")),
         "pan": PropSpec("mix", "pan", float),
-        "name": PropSpec("config", "name", str),
-        "color": PropSpec("config", "color", int),
+        "name": PropSpec("config", "name", str, allow_direct=True),
+        "color": PropSpec("config", "color", int, allow_direct=True),
         "eq": PropSpec("eq", "on", lambda v: v.lower() in ("on", "true", "1")),
         "gate": PropSpec("gate", "on", lambda v: v.lower() in ("on", "true", "1")),
         "comp": PropSpec("dyn", "on", lambda v: v.lower() in ("on", "true", "1")),
@@ -339,8 +357,7 @@ def _access_property(
         if value is None:
             return {"gain": headamp.gain, "unit": "dB"}
         headamp.gain = float(value)
-        if not ctx.quiet:
-            click.echo(f"gain = {value} dB")
+        ctx.changed({"gain": float(value), "unit": "dB"}, f"gain = {value} dB")
         return None
 
     if prop == "phantom" and channel_type == ChannelType.STRIP:
@@ -349,9 +366,13 @@ def _access_property(
         headamp = ctx.mixer.headamp[num - 1]
         if value is None:
             return {"phantom": headamp.phantom}
-        headamp.phantom = value.lower() in ("on", "true", "1")
-        if not ctx.quiet:
-            click.echo(f"phantom = {value}")
+        try:
+            enabled = parse_bool_value(value)
+        except ValueError as e:
+            raise click.ClickException(str(e))
+        headamp.phantom = enabled
+        state = "on" if enabled else "off"
+        ctx.changed({"phantom": state}, f"phantom = {state}")
         return None
 
     # Handle send.<N>
@@ -367,11 +388,11 @@ def _access_property(
         current = send.level
         new_value, is_relative = parse_fader_value(value, current)
         send.level = new_value
-        if not ctx.quiet:
-            if is_relative:
-                click.echo(f"send.{send_num} = {new_value:.1f} dB ({value})")
-            else:
-                click.echo(f"send.{send_num} = {new_value:.1f} dB")
+        suffix = f" ({value})" if is_relative else ""
+        ctx.changed(
+            {"send": send_num, "level": round(new_value, 1), "unit": "dB"},
+            f"send.{send_num} = {new_value:.1f} dB{suffix}",
+        )
         return None
 
     if prop not in prop_map:
@@ -379,9 +400,12 @@ def _access_property(
 
     spec = prop_map[prop]
 
-    if spec.subobj and hasattr(obj, spec.subobj):
+    if spec.subobj is None:
+        # Property lives on the object itself (e.g. FX type).
+        subobj = obj
+    elif hasattr(obj, spec.subobj):
         subobj = getattr(obj, spec.subobj)
-    elif hasattr(type(obj), spec.attr):
+    elif spec.allow_direct and hasattr(type(obj), spec.attr):
         # DCA groups carry on/name/color directly instead of under .mix.
         # Ask the class, not the instance: these are properties that issue an
         # OSC query when read, and probing for existence must not send one.
@@ -406,14 +430,39 @@ def _access_property(
             current = getattr(subobj, spec.attr)
             new_value, is_relative = parse_fader_value(value, current)
             setattr(subobj, spec.attr, new_value)
-            if not ctx.quiet:
-                if is_relative:
-                    click.echo(f"{prop} = {new_value:.1f} dB ({value})")
-                else:
-                    click.echo(f"{prop} = {new_value:.1f} dB")
+            suffix = f" ({value})" if is_relative else ""
+            ctx.changed(
+                {prop: round(new_value, 1), "unit": "dB"},
+                f"{prop} = {new_value:.1f} dB{suffix}",
+            )
+        elif prop in BOOL_PROPS:
+            state = _set_bool_property(subobj, spec, prop, value)
+            ctx.changed({prop: state}, f"{prop} = {state}")
         else:
             converted = spec.convert(value)
             setattr(subobj, spec.attr, converted)
-            if not ctx.quiet:
-                click.echo(f"{prop} = {value}")
+            ctx.changed({prop: value}, f"{prop} = {value}")
         return None
+
+
+def _set_bool_property(subobj, spec: PropSpec, prop: str, value: str) -> str:
+    """Set an on/off/toggle property and return the resulting state.
+
+    `mute` is stored inverted (the mixer attribute is `on`), so the toggle and
+    the reported state are both computed in mute-space and flipped on the way
+    to the mixer.
+    """
+    inverted = prop == "mute"
+    try:
+        if value.strip().lower() == "toggle":
+            # Only read when we have to: every read is an OSC round trip.
+            stored = getattr(subobj, spec.attr)
+            current = (not stored) if inverted else stored
+            desired = parse_bool_value("toggle", current=bool(current))
+        else:
+            desired = parse_bool_value(value)
+    except ValueError as e:
+        raise click.ClickException(str(e))
+
+    setattr(subobj, spec.attr, (not desired) if inverted else desired)
+    return "on" if desired else "off"

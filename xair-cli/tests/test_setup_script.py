@@ -31,14 +31,16 @@ VENV_PYTHON = '#!/usr/bin/env bash\\necho "$0 $*" >> "$STUB_LOG"\\n'
 STUB = """#!/usr/bin/env bash
 echo "{name} $*" >> "$STUB_LOG"
 make_venv() {{
-    mkdir -p "$1/bin"
-    printf '{venv_python}' > "$1/bin/python"
-    chmod +x "$1/bin/python"
+    # The venv path is always the final argument (flags may precede it).
+    for target in "$@"; do :; done
+    mkdir -p "$target/bin"
+    printf '{venv_python}' > "$target/bin/python"
+    chmod +x "$target/bin/python"
 }}
 if [ "${{1:-}}" = "venv" ]; then
-    make_venv "$2"
+    shift; make_venv "$@"
 elif [ "${{1:-}}" = "-m" ] && [ "${{2:-}}" = "venv" ]; then
-    make_venv "$3"
+    shift 2; make_venv "$@"
 fi
 exit 0
 """
@@ -149,6 +151,66 @@ def test_dev_flag_requests_extras(tmp_path):
     proc, calls, _ = _run_setup(tmp_path, with_uv=True, extra_args=("--dev",))
     assert proc.returncode == 0, proc.stderr
     assert "[dev]" in calls
+
+
+def test_uv_venv_honours_the_python_override(tmp_path):
+    """`PYTHON=` is documented as choosing the interpreter; uv must obey it."""
+    repo = tmp_path / "repo"
+    (repo / "xair-cli").mkdir(parents=True)
+    shutil.copy(SETUP_SH, repo / "setup.sh")
+    bin_dir = _stub_dir(tmp_path, ["python3", "python", "uv"])
+    log = tmp_path / "calls.log"
+    log.write_text("")
+
+    chosen = tmp_path / "python3.12"
+    chosen.write_text("#!/usr/bin/env bash\nexit 0\n")
+    chosen.chmod(0o755)
+
+    proc = subprocess.run(
+        ["bash", str(repo / "setup.sh")],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "STUB_LOG": str(log),
+            "HOME": str(tmp_path),
+            "PYTHON": str(chosen),
+        },
+        cwd=str(tmp_path),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert f"uv venv --python {chosen} {repo}/.venv" in log.read_text()
+
+
+def test_version_check_covers_a_reused_venv(tmp_path):
+    """A stale ./.venv on an old interpreter must be caught, not installed into."""
+    repo = tmp_path / "repo"
+    (repo / "xair-cli").mkdir(parents=True)
+    shutil.copy(SETUP_SH, repo / "setup.sh")
+    venv_bin = repo / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    old_python = venv_bin / "python"
+    old_python.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1" = "--version" ]; then echo "Python 3.9.6"; exit 0; fi\n'
+        "exit 1\n"
+    )
+    old_python.chmod(0o755)
+
+    bin_dir = _stub_dir(tmp_path, ["python3", "python", "uv"])
+    proc = subprocess.run(
+        ["bash", str(repo / "setup.sh")],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "STUB_LOG": str(tmp_path / "calls.log"),
+            "HOME": str(tmp_path),
+        },
+        cwd=str(tmp_path),
+    )
+    assert proc.returncode == 1
+    assert "needs Python 3.10 or newer" in proc.stderr
 
 
 def test_rejects_python_older_than_3_10(tmp_path):

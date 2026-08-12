@@ -59,3 +59,10 @@ class TestHealthFailureOutput:
         result = runner.invoke(cli, ["--plain", "health"])
         assert result.exit_code == 2
         assert "status=error" in result.output
+        assert "error=No mixer IP specified" in result.output
+
+    def test_plain_failure_keeps_the_hints(self):
+        """--plain used to drop the remediation that JSON and human modes keep."""
+        runner = CliRunner(env={"XAIR_IP": ""})
+        result = runner.invoke(cli, ["--plain", "health"])
+        assert "hint=Use --auto-discover to find mixers automatically." in result.output

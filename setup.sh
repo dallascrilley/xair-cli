@@ -45,7 +45,12 @@ require_python_310() {
     if ! "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
         echo "Error: xair needs Python 3.10 or newer." >&2
         echo "  found: $1 ($("$1" --version 2>&1 || echo 'unknown'))" >&2
-        echo "  fix:   PYTHON=/path/to/python3.12 ./setup.sh" >&2
+        if [ -n "${VIRTUAL_ENV:-}" ]; then
+            echo "  fix:   deactivate this virtualenv, then re-run ./setup.sh" >&2
+        else
+            echo "  fix:   PYTHON=/path/to/python3.12 ./setup.sh" >&2
+            echo "         (delete $VENV first if it already exists)" >&2
+        fi
         exit 1
     fi
 }
@@ -59,7 +64,11 @@ else
         echo "Reusing existing virtualenv: $VENV"
     elif command -v uv >/dev/null 2>&1; then
         echo "Creating virtualenv with uv: $VENV"
-        uv venv "$VENV"
+        if [ -n "${PYTHON:-}" ]; then
+            uv venv --python "$PYTHON" "$VENV"
+        else
+            uv venv "$VENV"
+        fi
     else
         echo "Creating virtualenv with python -m venv: $VENV"
         require_python_310 "${PYTHON:-python3}"
@@ -72,6 +81,10 @@ if [ -z "$PYTHON_BIN" ]; then
     echo "Error: no python interpreter found in $VENV" >&2
     exit 1
 fi
+
+# Check the interpreter that will actually run xair, whichever branch above
+# produced it — including a reused ./.venv or an activated $VIRTUAL_ENV.
+require_python_310 "$PYTHON_BIN"
 
 echo "Installing xair CLI (editable) from $PKG_DIR into $VENV..."
 if command -v uv >/dev/null 2>&1; then

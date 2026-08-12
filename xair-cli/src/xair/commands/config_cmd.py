@@ -5,6 +5,7 @@ from pathlib import Path
 import click
 
 from xair.config import CONFIG_PATHS
+from xair.constants import EXIT_NOT_FOUND
 from xair.context import pass_context
 
 DEFAULT_CONFIG_PATH = Path("~/.config/xair/config.toml")
@@ -17,23 +18,39 @@ def config():
 
 
 @config.command("show")
-def config_show():
+@pass_context
+def config_show(ctx):
     """Show active configuration.
 
-    Displays the loaded configuration file and its contents.
+    Displays the loaded configuration file and its contents. An explicit
+    global --config path is reported as-is rather than silently falling back
+    to the default search paths.
     """
+    if ctx.config_path is not None:
+        if not ctx.config_path.exists():
+            ctx.fail(
+                f"Config file not found: {ctx.config_path}",
+                EXIT_NOT_FOUND,
+                hints=[f"Create it with: xair --config {ctx.config_path} config init"],
+            )
+        _show_file(ctx.config_path)
+        return
+
     for path in CONFIG_PATHS:
         if path.exists():
-            click.echo(f"Config loaded from: {path}")
-            click.echo("-" * 40)
-            with open(path) as f:
-                click.echo(f.read())
+            _show_file(path)
             return
 
     click.echo("No config file found. Searched:")
     for path in CONFIG_PATHS:
         click.echo(f"  {path}")
     click.echo("\nCreate config: xair config init")
+
+
+def _show_file(path: Path) -> None:
+    click.echo(f"Config loaded from: {path}")
+    click.echo("-" * 40)
+    click.echo(path.read_text())
 
 
 @config.command("init")

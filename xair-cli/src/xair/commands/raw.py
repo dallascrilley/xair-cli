@@ -37,6 +37,8 @@ def raw_cmd(ctx, path, value):
             parsed_value = value
 
         ctx.mixer.send(path, parsed_value)
-        if not ctx.quiet:
-            verb = "Would send" if ctx.dry_run else "Sent"
-            click.echo(f"{verb}: {path} {parsed_value}")
+        verb = "Would send" if ctx.dry_run else "Sent"
+        ctx.changed(
+            {"path": path, "value": parsed_value, "dry_run": ctx.dry_run},
+            f"{verb}: {path} {parsed_value}",
+        )
