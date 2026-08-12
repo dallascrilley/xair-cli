@@ -4,7 +4,9 @@ from difflib import get_close_matches
 from typing import Optional
 
 
-def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
+def parse_channel_spec(
+    spec: str, max_channel: int, label: str = "Channel"
+) -> list[int]:
     """Parse channel specification.
 
     Supports:
@@ -16,6 +18,7 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
     Args:
         spec: Channel specification string
         max_channel: Maximum valid channel number
+        label: What is being addressed, for error messages ("Bus", "DCA", ...)
 
     Returns:
         Sorted list of unique channel numbers
@@ -31,19 +34,25 @@ def parse_channel_spec(spec: str, max_channel: int) -> list[int]:
         part = part.strip()
         if "-" in part:
             try:
-                start, end = part.split("-", 1)
-                channels.extend(range(int(start), int(end) + 1))
+                start_s, end_s = part.split("-", 1)
+                start, end = int(start_s), int(end_s)
             except ValueError:
-                raise ValueError(f"Invalid range: {part}")
+                raise ValueError(f"Invalid {label.lower()} range: {part}")
+            if start > end:
+                raise ValueError(
+                    f"Invalid {label.lower()} range: {part} "
+                    f"(start {start} is above end {end})"
+                )
+            channels.extend(range(start, end + 1))
         else:
             try:
                 channels.append(int(part))
             except ValueError:
-                raise ValueError(f"Invalid channel number: {part}")
+                raise ValueError(f"Invalid {label.lower()} number: {part}")
 
     for ch in channels:
         if not 1 <= ch <= max_channel:
-            raise ValueError(f"Channel {ch} out of range (1-{max_channel})")
+            raise ValueError(f"{label} {ch} out of range (1-{max_channel})")
 
     return sorted(set(channels))
 
@@ -98,6 +107,32 @@ def parse_bool_value(value: str, current: Optional[bool] = None) -> bool:
     raise ValueError(f"Invalid boolean value: {value}")
 
 
+def is_value_token(value: str) -> bool:
+    """Report whether `value` is a mixer value rather than a misplaced flag.
+
+    The grammar is the one `parse_fader_value` implements: `+N` is a relative
+    increase, `--N` a relative decrease, and anything else an absolute number,
+    which is routinely negative (`-6`, `-50`).
+
+    Commands that take free-form values set `ignore_unknown_options` so those
+    negative numbers survive Click's parser, which also means a misplaced
+    global flag arrives as an ordinary argument. This is the test that tells
+    the two apart: `-6` and `--3` are values, `--json` is not.
+    """
+    body = value.strip()
+
+    if body.startswith("+"):
+        body = body[1:]
+    elif body.startswith("--"):
+        body = body[2:]
+
+    try:
+        float(body)
+    except ValueError:
+        return False
+    return True
+
+
 def parse_fader_value(
     value: str, current: Optional[float] = None
 ) -> tuple[float, bool]:
@@ -109,18 +144,34 @@ def parse_fader_value(
 
     Returns:
         Tuple of (new_value, is_relative)
+
+    Raises:
+        ValueError: If the value is not a number. Callers turn this into a
+            ClickException; it must never reach the user as a traceback.
     """
     value = value.strip()
 
     if value.startswith("+"):
         if current is None:
             raise ValueError("Cannot use relative adjustment without current value")
-        delta = float(value[1:])
+        delta = _to_float(value[1:], value)
         return current + delta, True
     elif value.startswith("--"):
         if current is None:
             raise ValueError("Cannot use relative adjustment without current value")
-        delta = float(value[2:])
+        delta = _to_float(value[2:], value)
         return current - delta, True
     else:
-        return float(value), False
+        return _to_float(value, value), False
+
+
+def _to_float(body: str, original: str) -> float:
+    """Convert a fader token to a float, naming the token the user typed.
+
+    `float()` reports the stripped body ("could not convert string to float:
+    'json'"), which does not match anything the user wrote.
+    """
+    try:
+        return float(body)
+    except ValueError:
+        raise ValueError(f"Invalid value: {original} (expected a number)")

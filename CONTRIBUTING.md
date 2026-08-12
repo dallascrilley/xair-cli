@@ -15,6 +15,10 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+Or from the repository root, `./setup.sh --dev` does the same thing: it reuses
+an activated virtualenv, otherwise creates `./.venv`, and installs the package
+with the dev extras using `uv` if you have it and `pip` if you do not.
+
 ## Checks
 
 CI runs these on every pull request, in this order. Run them locally first.
@@ -27,8 +31,9 @@ pytest
 python -m build
 ```
 
-No mixer hardware is required. The test suite uses a mock mixer object, so
-`pytest` passes on a laptop with nothing plugged in.
+No mixer hardware is required. The test suite uses a mock mixer object and the
+`--dry-run` recording transport, so `pytest` passes on a laptop with nothing
+plugged in and no network.
 
 ## Pull requests
 

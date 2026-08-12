@@ -3,6 +3,9 @@
 import socket
 import time
 
+# XAir/MR mixers speak OSC over UDP on this port; discovery broadcasts to it.
+DISCOVERY_PORT = 10024
+
 
 def discover_mixers(timeout: float = 3.0) -> list[dict]:
     """Discover XAir/MR mixers on the network via UDP broadcast.
@@ -20,10 +23,9 @@ def discover_mixers(timeout: float = 3.0) -> list[dict]:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.settimeout(min(timeout, 0.5))  # Short timeout for each recv
 
-        # XAir uses OSC over UDP on port 10024
         # Send /xinfo query - OSC format: address + type tag
         osc_message = b"/xinfo\x00\x00,\x00\x00\x00"
-        sock.sendto(osc_message, ("<broadcast>", 10024))
+        sock.sendto(osc_message, ("<broadcast>", DISCOVERY_PORT))
 
         start = time.time()
         while time.time() - start < timeout:

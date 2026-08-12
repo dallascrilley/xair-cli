@@ -74,3 +74,33 @@ class TestBatchChannelCommandsTable:
             assert isinstance(channel_type, ChannelType), (
                 f"Command '{cmd}' maps to {type(channel_type)}, not ChannelType"
             )
+
+
+class TestBatchExitCode:
+    """--continue-on-error must still report that something failed."""
+
+    def _run(self, lines, *flags):
+        from click.testing import CliRunner
+        from xair.main import cli
+
+        return CliRunner().invoke(
+            cli, ["--dry-run", "--quiet", "batch", *flags], input="".join(lines)
+        )
+
+    def test_continue_on_error_still_exits_nonzero(self):
+        result = self._run(["bogus 1 2\n", "ch 1 mute on\n"], "--continue-on-error")
+        assert result.exit_code != 0
+        assert "1 line(s) failed" in result.output
+
+    def test_continue_on_error_runs_every_line(self):
+        result = self._run(["bogus 1 2\n", "ch 1 mute on\n"], "--continue-on-error")
+        assert "/ch/01/mix/on" in result.output
+
+    def test_all_good_lines_exit_zero(self):
+        result = self._run(["ch 1 mute on\n", "bus 1 fader 0\n"], "--continue-on-error")
+        assert result.exit_code == 0, result.output
+
+    def test_default_stops_at_first_error(self):
+        result = self._run(["bogus 1 2\n", "ch 1 mute on\n"])
+        assert result.exit_code != 0
+        assert "/ch/01/mix/on" not in result.output

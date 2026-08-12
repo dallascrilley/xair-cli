@@ -618,6 +618,17 @@ class Mix(_MixinAttrs):
     def lr(self, val: bool):
         self.setter('lr', 1 if val else 0)
 
+    @property
+    def pan(self) -> int:
+        """Pan position, -100 (hard left) to +100 (hard right)."""
+        return int(round(util.lin_get(-100, 100, self.getter('pan')[0])))
+
+    @pan.setter
+    def pan(self, val: float):
+        if not -100 <= val <= 100:
+            self.logger.warning(f'pan got {val}, expected value in range -100 to 100')
+        self.setter('pan', util.lin_set(-100, 100, val))
+
 
 class Group(_MixinAttrs):
     @property

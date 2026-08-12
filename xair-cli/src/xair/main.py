@@ -19,9 +19,10 @@ from pathlib import Path
 
 import click
 
-from xair.config import load_config
-from xair.constants import EXIT_ERROR, EXIT_USAGE
+from xair.config import ConfigError, load_config
+from xair.constants import EXIT_ERROR, EXIT_NOT_FOUND, EXIT_USAGE
 from xair.context import pass_context
+from xair.version import get_version
 
 # Import commands
 from xair.commands.channel import bus_cmd, channel_cmd, dca_cmd, fx_cmd, lr_cmd, rtn_cmd
@@ -61,9 +62,12 @@ from xair.commands.docs_cmd import docs
 )
 @click.option("--dry-run", is_flag=True, help="Preview commands without sending")
 @click.option(
-    "--config", "config_path", type=click.Path(exists=True), help="Config file path"
+    "--config",
+    "config_path",
+    type=click.Path(path_type=Path),
+    help="Config file path (need not exist yet for 'xair config init')",
 )
-@click.version_option(version="2.4.3", prog_name="xair")
+@click.version_option(version=get_version(), prog_name="xair")
 @pass_context
 def cli(
     ctx,
@@ -79,14 +83,42 @@ def cli(
     config_path,
 ):
     """Control Behringer XAir/Midas MR mixers from the command line."""
-    cfg = load_config(Path(config_path) if config_path else None)
-    conn = cfg.get("connection", {})
-
-    ctx.ip = ip or conn.get("ip")
-    ctx.model = model or conn.get("model", "XR18")
+    # Output mode first: a --config failure below must render in the mode the
+    # user asked for, with the same exit code every other command uses.
     ctx.json_output = json_output
     ctx.plain_output = plain_output
     ctx.quiet = quiet
+
+    # The `config` commands exist to create and inspect the config file, so
+    # they must stay usable when it is missing or broken. Every other command
+    # needs a readable config and fails loudly.
+    managing_config = click.get_current_context().invoked_subcommand == "config"
+
+    if config_path is not None and not config_path.exists() and not managing_config:
+        ctx.fail(
+            f"Config file not found: {config_path}",
+            EXIT_NOT_FOUND,
+            hints=[f"Create it with: xair --config {config_path} config init"],
+        )
+
+    cfg: dict[str, object] = {}
+    try:
+        cfg = load_config(config_path)
+    except ConfigError as e:
+        if not managing_config:
+            ctx.fail(
+                str(e), EXIT_USAGE, hints=["Fix the file, or point --config elsewhere."]
+            )
+        # `config show` prints it, `config init --force` overwrites it.
+        ctx.config_error = str(e)
+
+    conn = cfg.get("connection", {})
+    if not isinstance(conn, dict):  # pragma: no cover - load_config validates
+        conn = {}
+
+    ctx.config_path = config_path
+    ctx.ip = ip or conn.get("ip")
+    ctx.model = model or conn.get("model", "XR18")
     ctx.no_color = no_color
     ctx.verbose = verbose
     ctx.timeout = timeout
