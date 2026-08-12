@@ -19,14 +19,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Root Level
 
-- `pyproject.toml` - Legacy project config (being phased out)
-- `xair-cli/` - **Primary codebase** (new refactored CLI)
+The Python package lives one level down, in `xair-cli/`. The repository root is
+the workspace; the package directory is the distribution.
+
+- `xair-cli/` - **Primary codebase**, and the `dc-xair-cli` package root
+- `xair-cli/pyproject.toml` - Build config, entry point, ruff and pytest settings
 - `xair-cli/src/xair/` - CLI implementation (Click-based)
-- `xair-cli/lib/xair_api/` - Mixer API layer (OSC adapter)
+- `xair-cli/lib/xair_api/` - Mixer API layer (vendored, see `NOTICE`)
 - `xair-cli/tests/` - Test suite
-- `tests/` - Legacy tests (root level, being migrated)
-- `notes.md` - Implementation notes and decisions
-- `task_plan.md` - Current development roadmap
+- `setup.sh` - Installs the package; does the `cd xair-cli` for you
+- `docs/archive/` - Historical planning documents, not maintained
+
+Three constraints that are easy to trip over:
+
+- All development commands run from `xair-cli/`, not the repository root.
+- `README.md`, `LICENSE`, and `NOTICE` exist at the root and again in
+  `xair-cli/`, kept byte-identical. Hatchling only sees the inner copies and
+  ships them in the wheel; GitHub renders the outer ones. Edit both.
+- `xair-cli/lib/xair_api/` is a vendored and modified copy of the upstream
+  `xair-api` package (MIT, Onyx and Iris). Keep the diff against upstream small
+  and prefer sending fixes upstream. See `NOTICE`.
 
 ### Architecture
 
@@ -36,7 +48,7 @@ The CLI is split into two layers:
    - Command handlers using Click framework
    - User input parsing and validation
    - Output formatting (human-readable, JSON, plain key=value)
-   - Commands: `channel`, `bus`, `lr`, `dca`, `fx`, `rtn`, `scene`, `batch`, `raw`, `config`, `completion`, `info`, `status`, `discover`, `meters`
+   - Commands: `channel`, `bus`, `lr`, `dca`, `fx`, `rtn`, `scene`, `batch`, `raw`, `config`, `completion`, `docs`, `info`, `status`, `discover`, `health`, `meters`
 
 2. **API Layer** (`xair-cli/lib/xair_api/`)
    - OSC client wrapper for mixer communication
@@ -53,32 +65,36 @@ The CLI is split into two layers:
 - `xair-cli/src/xair/commands/channel.py` - Channel/Bus/LR/DCA/FX/RTN handlers
 - `xair-cli/src/xair/commands/scene.py` - Scene load/save/list
 - `xair-cli/src/xair/commands/batch.py` - Batch command processor
-- `xair-cli/src/xair/commands/system.py` - Info, status, discover, meters
+- `xair-cli/src/xair/commands/system.py` - Info, status, discover, health, meters
+- `xair-cli/src/xair/commands/docs_cmd.py` - Doc template create/update
+- `xair-cli/src/xair/discover.py` - UDP broadcast mixer discovery
 
 **API Layer:**
 
+- `xair-cli/lib/xair_api/base.py` - `IRemoteObject`, shared getter/setter behavior
 - `xair-cli/lib/xair_api/adapter.py` - Address-specific implementations
 - `xair-cli/lib/xair_api/config.py` - Configuration file handling
-- `xair-cli/lib/xair_api/discover.py` - UDP broadcast mixer discovery
+- `xair-cli/lib/xair_api/kinds.py` - Per-model channel and bus counts
 
 ## Development Workflow
 
 ### Quick Start
 
 ```bash
-# Install in development mode
+# Install in development mode (from the package root)
 cd xair-cli
-pip install -e .
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
 
-# Run tests
-pytest tests/
-
-# Check code style
-ruff check src/ lib/
-ruff format src/ lib/ --check
+# The four checks CI runs, in order
+ruff check .
+ruff format . --check
+mypy .
+pytest
 
 # Format code
-ruff format src/ lib/
+ruff format .
 ```
 
 ### Running Single Tests
@@ -103,12 +119,17 @@ pytest tests/ -k "channel" -v
 ### Build and Package
 
 ```bash
-# Build wheel and sdist
+# Build wheel and sdist (from xair-cli/)
 python -m build
 
 # Install from wheel
-pip install dist/xair_cli-*.whl
+pip install dist/dc_xair_cli-*.whl
 ```
+
+Releases are automated. Release Please reads Conventional Commit messages to
+bump the version in `xair-cli/pyproject.toml` and write
+`xair-cli/CHANGELOG.md`, then `publish-pypi.yml` uploads to PyPI. Do not
+hand-edit the version or the changelog.
 
 ## Important Patterns
 
@@ -159,9 +180,10 @@ xair ch 1 fader +3   # Increase by 3 dB
 xair ch 1 fader --6  # Decrease by 6 dB
 ```
 
-## Recent Changes (Task Plan Phases)
+## Feature History
 
-All 12 phases completed (see `task_plan.md`):
+The original 12-phase CLI improvement plan is complete. The plan documents were
+removed once finished; `git log` and `xair-cli/CHANGELOG.md` are the record.
 
 1. **Global Flags**: `--no-color`, `--verbose`, `--timeout`, `--dry-run`
 2. **Output Modes**: JSON, plain, human-readable
@@ -193,11 +215,14 @@ Configuration in `xair-cli/pyproject.toml`:
 
 ### Test Coverage
 
-Current test files:
+Current test files (all under `xair-cli/tests/`):
 
 - `test_cli_flags.py` - Global flags and output modes
 - `test_cli_output.py` - Output formatting
+- `test_cli_channel.py` - Channel/bus/lr/dca/fx/rtn control
 - `test_cli_discover.py` - Discovery command
+- `test_cli_health.py` - Health check command
+- `test_cli_docs.py` - Doc template commands
 - `test_cli_batch.py` - Batch processor
 - `test_cli_completion.py` - Shell completions
 - `test_cli_scene.py` - Scene commands
@@ -276,9 +301,10 @@ Use `--dry-run` to preview commands without sending them.
 ## Known Limitations and Conventions
 
 - Relative fader adjustments use `--` prefix (not `-` due to Click parsing)
-- Discovery timeout is hardcoded to 3 seconds (can be increased with `--timeout`)
-- Legacy `xair_api/` directory (root level) is being phased out in favor of `xair-cli/lib/xair_api/`
+- Discovery timeout defaults to 3 seconds (raise it with `--timeout`)
+- Discovery uses UDP broadcast, so it does not cross subnets
 - Shell completions are static (not dynamic based on mixer state)
+- `Context.success()` writes to stderr, so stdout stays clean for piping
 
 ## Debugging Tips
 
