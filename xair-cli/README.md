@@ -276,7 +276,6 @@ CI runs the same four commands plus `python -m build` on every pull request.
 - [xair-cli/CHANGELOG.md](https://github.com/dallascrilley/xair-cli/blob/main/xair-cli/CHANGELOG.md)
   - the release history.
 - [docs/](https://github.com/dallascrilley/xair-cli/tree/main/docs)
-  - `docs/archive/` holds superseded planning notes, kept for reference and not
     maintained.
 
 ## Non-goals
