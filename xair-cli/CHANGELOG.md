@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.5](https://github.com/dallascrilley/xair-cli/compare/v2.4.4...v2.4.5) (2026-08-12)
+
+
+### Documentation
+
+* retire the PyPI caveat, 2.4.4 is live ([#21](https://github.com/dallascrilley/xair-cli/issues/21)) ([2569974](https://github.com/dallascrilley/xair-cli/commit/2569974cbafea9554f84bd460da8db4f5d7f8810))
+
 ## [2.4.4](https://github.com/dallascrilley/xair-cli/compare/v2.4.3...v2.4.4) (2026-08-11)
 
 
